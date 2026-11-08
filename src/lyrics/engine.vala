@@ -35,8 +35,6 @@ namespace G4 {
         double trust_bonus = 0.0;
         if (provider_name == "Local")
             trust_bonus = 999.0;
-        else if (provider_name == "MusicBrainz")
-            trust_bonus = 999.0;
         else if (provider_name == "LRC.red")
             trust_bonus = 4.0;
         else if (provider_name == "BetterLyrics")
@@ -51,53 +49,46 @@ namespace G4 {
 
     public class LyricsEngine : Object {
         private const int PROVIDER_TIMEOUT_MS = 5000;
-        private bool _timeout_triggered = false;
-        private LyricsCandidate? _best_candidate = null;
-        private double _best_candidate_score = 0.0;
         public signal void candidate_available (LyricsCandidate candidate);
 
-        private void process_candidate (LyricsCandidate c) {
-            bool is_best = false;
-
-            if (_best_candidate == null || c.score > _best_candidate_score) {
-                _best_candidate = c;
-                _best_candidate_score = c.score;
-                is_best = true;
-            }
-
-            if (is_best && _timeout_triggered) {
-                candidate_available (c);
-            }
-        }
-
-        private void trigger_timeout () {
-            if (_timeout_triggered) return;
-            _timeout_triggered = true;
-
-            lyrics_log ("=== TIMEOUT (%dms) ===".printf (PROVIDER_TIMEOUT_MS));
-            if (_best_candidate != null) {
-                var b = (!)_best_candidate;
-                lyrics_log ("Winner: %s (%.1f)".printf (b.provider, b.score));
-                candidate_available (b);
-            }
-        }
-
         public async LyricsCandidate? load_lyrics (Music music, Settings settings, GLib.Cancellable? cancellable = null) {
-            _timeout_triggered = false;
-            _best_candidate = null;
-            _best_candidate_score = 0.0;
+            // All selection state lives in per-call locals (heap-allocated by
+            // Vala across yields) so overlapping load_lyrics calls — e.g. the
+            // sheet cancels the old load and starts a new one before the old
+            // coroutine has unwound — can never observe or mutate each
+            // other's timeout flag or accumulated best candidate.
+            bool timeout_triggered = false;
+            LyricsCandidate? best_candidate = null;
+            double best_candidate_score = 0.0;
 
             var order_str = settings.get_string ("lyrics-provider-order");
             if (order_str == "")
                 order_str = DEFAULT_PROVIDER_ORDER;
-            string[] provider_order = order_str.split (",");
+
+            // Parse the saved order: keep only known, non-duplicated ids.
+            // Unknown ids (providers removed since the order was saved)
+            // are dropped here so they neither fetch nor break the
+            // enabled-gate lookup below.
+            string[] provider_order = { };
+            foreach (var id in order_str.split (",")) {
+                var pid = id.strip ();
+                if (pid == "") continue;
+                bool known = false;
+                bool already = false;
+                foreach (var known_id in provider_order)
+                    if (known_id == pid) { already = true; break; }
+                if (already) continue;
+                foreach (var p in LYRICS_PROVIDERS)
+                    if (p.id == pid) { known = true; break; }
+                if (known) provider_order += pid;
+            }
 
             // Append any provider not yet in the saved order (forward compat,
             // so newly added providers are still queried for existing users)
             foreach (var p in LYRICS_PROVIDERS) {
                 bool found = false;
                 foreach (var id in provider_order)
-                    if (id.strip () == p.id) { found = true; break; }
+                    if (id == p.id) { found = true; break; }
                 if (!found) provider_order += p.id;
             }
 
@@ -106,7 +97,15 @@ namespace G4 {
             var duration_ms = duration != Gst.CLOCK_TIME_NONE ? (int) (GstPlayer.to_second (duration) * 1000) : 0;
 
             var timeout_id = Timeout.add (PROVIDER_TIMEOUT_MS, () => {
-                trigger_timeout ();
+                if (timeout_triggered) return GLib.Source.REMOVE;
+                timeout_triggered = true;
+
+                lyrics_log ("=== TIMEOUT (%dms) ===".printf (PROVIDER_TIMEOUT_MS));
+                if (best_candidate != null) {
+                    var b = (!)best_candidate;
+                    lyrics_log ("Winner: %s (%.1f)".printf (b.provider, b.score));
+                    candidate_available (b);
+                }
                 return GLib.Source.REMOVE;
             });
 
@@ -134,17 +133,23 @@ namespace G4 {
                     if (candidate != null) {
                         var c = (!)candidate;
                         if (!auto_select) {
-                            if (!_timeout_triggered)
+                            if (!timeout_triggered)
                                 Source.remove (timeout_id);
-                            _best_candidate = null;
-                            _best_candidate_score = 0.0;
                             return c;
                         }
                         lyrics_log ("%s: Score=%.1f | Synced=%s | Source=%s".printf (
                             c.provider, c.score,
                             lyrics_format_synced (c.format),
                             lyrics_format_source (c.format)));
-                        process_candidate (c);
+                        // Keep the strictly-best candidate; once the timeout
+                        // has fired, emit every improvement so late (better)
+                        // results still reach the UI.
+                        if (best_candidate == null || c.score > best_candidate_score) {
+                            best_candidate = c;
+                            best_candidate_score = c.score;
+                            if (timeout_triggered)
+                                candidate_available (c);
+                        }
                     } else {
                         lyrics_log ("%s: no match".printf (display));
                     }
@@ -153,14 +158,10 @@ namespace G4 {
                 }
             }
 
-            if (!_timeout_triggered)
+            if (!timeout_triggered)
                 Source.remove (timeout_id);
 
-            var best = _best_candidate;
-            _best_candidate = null;
-            _best_candidate_score = 0.0;
-
-            return best;
+            return best_candidate;
         }
     }
 }

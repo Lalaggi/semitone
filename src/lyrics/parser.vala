@@ -273,7 +273,7 @@ namespace G4 {
     // These parse as ordinary 1-line LRC and would otherwise be shown
     // as a lyric. Fold them into the Instrumental labelling system
     // instead: return the canonical "[instrumental]" candidate (empty
-    // lines, score 0) that LRCLib/MusicBrainz produce and that
+    // lines, score 0) that LRCLib produces and that
     // LyricsSheet.apply_candidate() already renders as "Instrumental".
 
     private string normalize_instrumental_text (string s) {
@@ -349,7 +349,7 @@ namespace G4 {
     }
 
     // Instrumental markers still go through the scoring engine so provider
-    // trust bonuses apply (e.g. MusicBrainz/Local outrank lyric providers).
+    // trust bonuses apply (e.g. Local outranks network lyric providers).
     public LyricsCandidate lyrics_make_instrumental_candidate (string provider, int index) {
         var score = lyrics_score_candidate ({}, LyricsFormat.PLAIN, index, provider);
         LyricsCandidate c = { "[instrumental]", provider, {}, false, score, LyricsFormat.PLAIN, "" };

@@ -8,13 +8,22 @@ namespace G4 {
         return (!)_lyrics_http_session;
     }
 
-    public async string? lyrics_http_get (string url, GLib.Cancellable? cancellable = null) {
+    // Single HTTP GET implementation. All the public getters below delegate
+    // to this. `headers` may be null; `require_200` short-circuits on any
+    // other status. Callers who must read error bodies (JSON APIs that
+    // return details as non-200) pass require_200=false.
+    private async string? lyrics_http_request (string url, string[,]? headers,
+            bool require_200, GLib.Cancellable? cancellable) {
         try {
             var msg = new Soup.Message ("GET", url);
             msg.request_headers.append ("User-Agent", "Semitone/1.0");
+            if (headers != null) {
+                for (var i = 0; i < headers.length[0]; i++)
+                    msg.request_headers.append (headers[i, 0], headers[i, 1]);
+            }
             var stream = yield lyrics_http_session ().send_async (msg, GLib.Priority.DEFAULT, cancellable);
             if (cancellable != null && ((!)cancellable).is_cancelled ()) return null;
-            if (msg.status_code != 200) return null;
+            if (require_200 && msg.status_code != 200) return null;
             var dis = new DataInputStream (stream);
             var sb = new StringBuilder ();
             string? line = null;
@@ -29,53 +38,18 @@ namespace G4 {
         } catch (Error e) {
             return null;
         }
+    }
+
+    public async string? lyrics_http_get (string url, GLib.Cancellable? cancellable = null) {
+        return yield lyrics_http_request (url, null, true, cancellable);
     }
 
     public async string? lyrics_http_get_with_headers (string url, string[,] headers, GLib.Cancellable? cancellable = null) {
-        try {
-            var msg = new Soup.Message ("GET", url);
-            for (var i = 0; i < headers.length[0]; i++)
-                msg.request_headers.append (headers[i, 0], headers[i, 1]);
-            var stream = yield lyrics_http_session ().send_async (msg, GLib.Priority.DEFAULT, cancellable);
-            if (cancellable != null && ((!)cancellable).is_cancelled ()) return null;
-            if (msg.status_code != 200) return null;
-            var dis = new DataInputStream (stream);
-            var sb = new StringBuilder ();
-            string? line = null;
-            do {
-                line = yield dis.read_line_async (GLib.Priority.DEFAULT, cancellable);
-                if (line != null) {
-                    sb.append ((!)line);
-                    sb.append_c ('\n');
-                }
-            } while (line != null);
-            return sb.str;
-        } catch (Error e) {
-            return null;
-        }
+        return yield lyrics_http_request (url, headers, true, cancellable);
     }
 
     public async string? lyrics_http_get_with_headers_allow_4xx (string url, string[,] headers, GLib.Cancellable? cancellable = null) {
-        try {
-            var msg = new Soup.Message ("GET", url);
-            for (var i = 0; i < headers.length[0]; i++)
-                msg.request_headers.append (headers[i, 0], headers[i, 1]);
-            var stream = yield lyrics_http_session ().send_async (msg, GLib.Priority.DEFAULT, cancellable);
-            if (cancellable != null && ((!)cancellable).is_cancelled ()) return null;
-            var dis = new DataInputStream (stream);
-            var sb = new StringBuilder ();
-            string? line = null;
-            do {
-                line = yield dis.read_line_async (GLib.Priority.DEFAULT, cancellable);
-                if (line != null) {
-                    sb.append ((!)line);
-                    sb.append_c ('\n');
-                }
-            } while (line != null);
-            return sb.str;
-        } catch (Error e) {
-            return null;
-        }
+        return yield lyrics_http_request (url, headers, false, cancellable);
     }
 
     public string? read_api_key_file (string filename) {

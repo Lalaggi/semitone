@@ -47,7 +47,6 @@ sources = [
   'lyrics/providers/genius.vala',
   'lyrics/providers/musixmatch.vala',
   'lyrics/providers/reccobeats.vala',
-  'lyrics/providers/musicbrainz.vala',
   'lyrics/lyrics-sheet.vala',
   'utils/discord-rpc.vala',
   'utils/scrobble.vala',

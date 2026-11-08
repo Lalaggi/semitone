@@ -25,7 +25,6 @@ namespace G4 {
 
         private LyricsEngine _engine;
         private bool _loading_in_progress = false;
-        private bool _is_instrumental = false;
         private GLib.Cancellable? _load_cancellable;
         private int _load_gen = 0;
         private bool _user_scrolling = false;
@@ -563,7 +562,7 @@ namespace G4 {
             return "";
         }
 
-        private string build_line_markup_faded (LyricLine line, double sec, double progress) {
+        private string build_line_markup_faded (LyricLine line, double sec, double progress, double lookahead = 0.05) {
             var badge = voice_badge_markup (line);
             if (line.words.length == 0) {
                 var txt = Markup.escape_text (line.text.length > 0 ? line.text : "\u00B7");
@@ -583,16 +582,10 @@ namespace G4 {
                 var escaped = Markup.escape_text (word.text);
                 var extra = style_attrs_for_word (line, word);
                 bool has_underline = extra.contains ("underline");
-                // intra-word progress for smoother fill
-                double word_progress = 0.0;
-                if (sec >= word.start_sec && sec < word.end_sec) {
-                    var dur = word.end_sec - word.start_sec;
-                    if (dur > 0.02) word_progress = ((sec - word.start_sec) / dur).clamp(0.0,1.0);
-                    else word_progress = 1.0;
-                } else if (sec >= word.end_sec) word_progress = 1.0;
+                bool is_active_word = sec + lookahead >= word.start_sec && sec < word.end_sec;
                 if (sec < 0) {
                     sb.append ("<span alpha='42%%'%s>%s</span>".printf (extra, escaped));
-                } else if (sec + 0.05 >= word.start_sec && sec < word.end_sec) {
+                } else if (is_active_word) {
                     var alpha = 42 + (int) (58 * progress);
                     // bg lines: no underline/outline highlight; other voices get underline
                     string u = "";
@@ -604,9 +597,11 @@ namespace G4 {
                     var fg = (col.length > 0 && line.voice_role != "bg") ? " foreground='%s'".printf(col) : "";
                     sb.append ("<span alpha='%d%%'%s%s%s>%s</span>".printf (alpha, extra, u, fg, escaped));
                 } else if (sec >= word.end_sec) {
-                    // past words: slightly bolder past vs future, with intra-word highlight
-                    var past_alpha = 68 + (int)(8 * word_progress);
-                    sb.append ("<span alpha='%d%%'%s>%s</span>".printf (past_alpha, extra, escaped));
+                    // Past words: same alpha the steady-state builder
+                    // (build_line_markup) uses, so the last fade tick and the
+                    // next position update produce identical markup — no
+                    // visible flicker when a word finishes.
+                    sb.append ("<span alpha='68%%'%s>%s</span>".printf (extra, escaped));
                 } else {
                     sb.append ("<span alpha='42%%'%s>%s</span>".printf (extra, escaped));
                 }
@@ -909,44 +904,13 @@ namespace G4 {
         }
 
         private string build_line_markup (LyricLine line, double sec) {
-            var badge = voice_badge_markup (line);
-            if (line.words.length == 0) {
-                var txt = Markup.escape_text (line.text.length > 0 ? line.text : "·");
-                LyricWord empty = { "", 0, 0, "", "", true };
-                var la = style_attrs_for_word (line, empty);
-                var alpha = line.voice_role == "bg" ? "60%%" : "85%%";
-                if (la.length > 0) return badge + "<span alpha='%s'%s>%s</span>".printf(alpha, la, txt);
-                return badge + "<span alpha='%s'>%s</span>".printf(alpha, txt);
-            }
-            var sb = new StringBuilder ();
-            sb.append (badge);
-            for (var wi = 0; wi < line.words.length; wi++) {
-                var word = line.words[wi];
-                if (wi > 0 && word.word_start) sb.append_c (' ');
-                var escaped = Markup.escape_text (word.text);
-                var extra = style_attrs_for_word (line, word);
-                bool has_underline = extra.contains ("underline");
-                var col = voice_color_for_role (line.voice_role);
-                var fg_active = (col.length > 0 && line.voice_role != "bg") ? " foreground='%s'".printf(col) : "";
-                if (sec < 0) {
-                    sb.append ("<span alpha='42%%'%s>%s</span>".printf (extra, escaped));
-                } else if (sec >= word.start_sec && sec < word.end_sec) {
-                    string u = "";
-                    if (line.voice_role != "bg") {
-                        u = has_underline ? "" : " underline='single'";
-                    }
-                    sb.append ("<span alpha='100%%'%s%s%s>%s</span>".printf (extra, u, fg_active, escaped));
-                } else if (sec >= word.end_sec) {
-                    double word_progress = 0.0;
-                    var dur = word.end_sec - word.start_sec;
-                    if (dur > 0.02) word_progress = 1.0;
-                    var past_alpha = 68;
-                    sb.append ("<span alpha='%d%%'%s>%s</span>".printf (past_alpha, extra, escaped));
-                } else {
-                    sb.append ("<span alpha='42%%'%s>%s</span>".printf (extra, escaped));
-                }
-            }
-            return sb.str.strip ();
+            // The steady-state view uses exact word boundaries (lookahead 0):
+            // the previous word must finish before the current one lights up,
+            // so there's no overlap where both are highlighted at once. The
+            // fade animation (build_line_markup_faded via start_word_fade)
+            // keeps its 50ms lookahead so the alpha ramp reaches 100 exactly
+            // at the word's actual start time.
+            return build_line_markup_faded (line, sec, 1.0, 0.0);
         }
 
         // ── UI state ─────────────────────────────────────────────────
@@ -1152,7 +1116,6 @@ namespace G4 {
             _current_raw = prepared;
             _lines = lines;
             _is_synced = is_synced;
-            _is_instrumental = false;
             _offset_box.visible = _is_synced;
             lyrics_save_cache (_current_uri, prepared, "Local", _offset_ms);
 
@@ -1324,8 +1287,6 @@ namespace G4 {
             update_offset_ui ();
             show_loading ();
 
-            _is_instrumental = false;
-
             var music = _app.current_music;
             if (music == null) {
                 _loading_in_progress = false;
@@ -1365,7 +1326,6 @@ namespace G4 {
                 set_provider (cached_provider + " (cached)");
 
                 if (cached_provider == "instrumental" || cached_raw == "[instrumental]") {
-                    _is_instrumental = true;
                     _lines = {};
                     show_instrumental ();
                     _loading_in_progress = false;
@@ -1403,14 +1363,12 @@ namespace G4 {
             _load_cancellable = null;
 
             if (best == null) {
+                // _is_instrumental cannot be true here: the cache branch that
+                // sets it returns unconditionally, and any instrumental
+                // candidate emitted during the network load is also returned
+                // by the engine as its best candidate.
                 set_provider ("");
-                if (_is_instrumental) {
-                    _current_raw = "[instrumental]";
-                    lyrics_save_cache (_current_uri, _current_raw, "instrumental", 0);
-                    show_instrumental ();
-                } else {
-                    show_not_found ();
-                }
+                show_not_found ();
                 return;
             }
 
@@ -1421,10 +1379,17 @@ namespace G4 {
             if (gen != _load_gen) {
                 return;
             }
+            // Skip a re-application of the identical candidate (e.g. the
+            // timeout emission followed by the engine returning the same
+            // winner) so the sheet doesn't visibly repopulate mid-song.
+            if (_provider_label.label.length > 0 && c.provider == _provider_label.label) {
+                var next_raw = c.is_synced ? serialize_to_lrc_plus (c.lines)
+                                           : lyrics_convert_to_plaintext (c.raw);
+                if (next_raw == _current_raw) return;
+            }
             if (c.local_path.length > 0)
                 _current_local_path = c.local_path;
             if (c.lines.length == 0 && c.raw == "[instrumental]") {
-                _is_instrumental = true;
                 _current_raw = "[instrumental]";
                 _lines = {};
                 _is_synced = false;
