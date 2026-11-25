@@ -16,10 +16,18 @@ namespace G4 {
             bool require_200, GLib.Cancellable? cancellable) {
         try {
             var msg = new Soup.Message ("GET", url);
-            msg.request_headers.append ("User-Agent", "Semitone/1.0");
             if (headers != null) {
                 for (var i = 0; i < headers.length[0]; i++)
                     msg.request_headers.append (headers[i, 0], headers[i, 1]);
+                // Don't stack a generic "Semitone/1.0" on top of a
+                // per-provider identifying User-Agent (e.g. lrc.red's).
+                bool has_ua = false;
+                for (var i = 0; i < headers.length[0]; i++)
+                    if (headers[i, 0] == "User-Agent") { has_ua = true; break; }
+                if (!has_ua)
+                    msg.request_headers.append ("User-Agent", "Semitone/1.0");
+            } else {
+                msg.request_headers.append ("User-Agent", "Semitone/1.0");
             }
             var stream = yield lyrics_http_session ().send_async (msg, GLib.Priority.DEFAULT, cancellable);
             if (cancellable != null && ((!)cancellable).is_cancelled ()) return null;

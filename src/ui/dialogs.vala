@@ -47,7 +47,16 @@ namespace G4 {
     }
 
     public void show_about_dialog (Application app) {
-        string[] authors = { "Lalaggi, aka EliLovesComputers" };
+        string[] authors = {
+            "Lalaggi — Creator and maintainer of Semitone",
+            "Nanling — Creator of the original G4Music",
+            "Boidu — Maintainer of Betterlyrics (and Unison) and its API",
+            "Binimum — Maintainer of LRC.red and its API",
+            "Paxsenix — Maintainer of Lyrically and its API",
+            "LatteBits — Maintainer of reccobeats",
+            "The BetterLyrics community — Unison results",
+            "The LRCLIB community — LRCLIB results",
+        };
         /* Translators: Replace "translator-credits" with your names, one name per line */
         var translator_credits = _("translator-credits");
         var website = "https://gitlab.com/Lalaggi/semitone";

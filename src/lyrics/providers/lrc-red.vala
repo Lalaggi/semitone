@@ -2,10 +2,11 @@ namespace G4 {
 
     private const string LRC_RED_BASE_URL = "https://lrc.red";
 
-    // lrc.red API terms require a User-Agent naming the app with a link and a
-    // contact route. We link the project and use its issue tracker for contact.
+    // lrc.red API terms require a User-Agent naming the app with a link and an
+    // email address to contact. We link the project and list the maintainer's
+    // email as the contact route.
     private string lrc_red_user_agent () {
-        return "Semitone/%s (+https://gitlab.com/Lalaggi/semitone; contact: https://gitlab.com/Lalaggi/semitone/-/issues)".printf (Config.VERSION);
+        return "Semitone/%s (+https://gitlab.com/Lalaggi/semitone; contact: ellie@lalaggi.xyz)".printf (Config.VERSION);
     }
 
     private struct LrcRedHit {

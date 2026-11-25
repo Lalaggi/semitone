@@ -70,6 +70,12 @@ namespace G4 {
             _provider_label.add_css_class ("dim-label");
             _provider_label.add_css_class ("caption");
             _provider_label.margin_bottom = 4;
+            // Make lrc.red's credit a clickable link back to the site, as its
+            // terms require linking back wherever its data is shown.
+            _provider_label.activate_link.connect ((label, uri) => {
+                Gtk.show_uri (null, uri, Gdk.CURRENT_TIME);
+                return true;
+            });
             _box.append (_provider_label);
 
             _list_box = new Gtk.ListBox ();
@@ -916,7 +922,12 @@ namespace G4 {
         // ── UI state ─────────────────────────────────────────────────
 
         private void set_provider (string name) {
-            _provider_label.label = name;
+            if (name == "LRC.red" || name == "LRC.red (cached)") {
+                string suffix = name == "LRC.red (cached)" ? " (cached)" : "";
+                _provider_label.set_markup ("<a href=\"https://lrc.red\">LRC.red</a>" + suffix);
+            } else {
+                _provider_label.set_text (name);
+            }
         }
 
         private void clear_list () {
