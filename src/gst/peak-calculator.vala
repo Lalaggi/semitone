@@ -155,11 +155,15 @@ namespace G4 {
             for (uint j = 0; j < value_size; j++) {
                 p[j] = data[j];
             }
-            if (value_size < 4 && (p[value_size - 1] & 0x80) != 0) {
-                for (uint j = value_size; j < 4; j++) {
-                    p[j] = 0xFF;
-                }
-            }
+            // NOTE: No explicit sign-extension here. The sample bytes are
+            // placed in the high bytes of the int32 (shifted left by
+            // (4 - value_size) * 8 bits), so a negative sample already has
+            // its sign bit set in the int32 and divides correctly by 2^31.
+            // A previous attempt at sign-extension wrote p[value_size..3],
+            // which is past the end of `value` (p is already offset), causing
+            // "*** stack smashing detected ***" under -fstack-protector
+            // (Flatpak) whenever Show peak level was enabled on S8/S24LE/
+            // S24_32LE audio. See https://gitlab.com/Lalaggi/semitone/-/issues/1
             data += block_size;
             value = value >= 0 ? value : -value;
             if (peak < value)
