@@ -7,7 +7,7 @@ namespace G4 {
     }
 
     public const LyricsProviderInfo[] LYRICS_PROVIDERS = {
-        { "local",        "Local",          "Local .lrc, .ttml, or .lrcplus files next to the song" },
+        { "local",        "Local",          "Local .lrc, .ttml, .lrcplus, or .lyricsfile.yaml files next to the song" },
         { "reccobeats",   "ReccoBeats",     "Instrumental detection via audio analysis (ISRC lookup with Deezer fallback) — provides no lyrics" },
         { "lrc-red",      "LRC.red",        "Lyrics aggregator across multiple sources with their own ranked database providing the best results" },
         { "unison",       "Unison",         "Community-sourced synced TTML from the BetterLyrics community — generally quite good, but quality is not guaranteed" },

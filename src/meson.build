@@ -29,6 +29,7 @@ sources = [
   'ui/window.vala',
   'lyrics/models.vala',
   'lyrics/parser.vala',
+  'lyrics/lyricsfile.vala',
   'lyrics/http.vala',
   'lyrics/cache.vala',
   'lyrics/local.vala',

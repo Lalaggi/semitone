@@ -4,16 +4,19 @@ namespace G4 {
         double quality_score = 0.0;
         switch (format) {
             case LyricsFormat.TTML_WORD_SYNCED:
+            case LyricsFormat.LYRICSFILE_WORD_SYNCED:
             case LyricsFormat.LRC_PLUS:
             case LyricsFormat.EXTENDED_LRC:
                 quality_score = 50.0;
                 break;
             case LyricsFormat.TTML_LINE_SYNCED:
+            case LyricsFormat.LYRICSFILE_LINE_SYNCED:
             case LyricsFormat.LRC:
                 quality_score = 30.0;
                 break;
             case LyricsFormat.PLAIN:
             case LyricsFormat.TTML_UNSYNCED:
+            case LyricsFormat.LYRICSFILE_UNSYNCED:
                 quality_score = 10.0;
                 break;
         }
@@ -24,7 +27,9 @@ namespace G4 {
         double completion = lines.length > 0 ? (double) non_empty / lines.length : 0.0;
         double completion_score = completion * 20.0;
 
-        bool synced = format != LyricsFormat.PLAIN && format != LyricsFormat.TTML_UNSYNCED;
+        bool synced = format != LyricsFormat.PLAIN
+            && format != LyricsFormat.TTML_UNSYNCED
+            && format != LyricsFormat.LYRICSFILE_UNSYNCED;
         double synced_pref = 0.0;
         var app = (Application) GLib.Application.get_default ();
         if (app.settings.get_boolean ("lyrics-prefer-synced"))
