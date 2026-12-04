@@ -70,7 +70,10 @@ namespace G4 {
         EXTENDED_LRC,
         TTML_WORD_SYNCED,
         TTML_LINE_SYNCED,
-        TTML_UNSYNCED
+        TTML_UNSYNCED,
+        LYRICSFILE_WORD_SYNCED,
+        LYRICSFILE_LINE_SYNCED,
+        LYRICSFILE_UNSYNCED
     }
 
     public static bool lyrics_debug_enabled = false;
@@ -80,6 +83,9 @@ namespace G4 {
             case LyricsFormat.TTML_WORD_SYNCED: return "ttml-word";
             case LyricsFormat.TTML_LINE_SYNCED: return "ttml-line";
             case LyricsFormat.TTML_UNSYNCED:    return "ttml";
+            case LyricsFormat.LYRICSFILE_WORD_SYNCED: return "lyricsfile-word";
+            case LyricsFormat.LYRICSFILE_LINE_SYNCED: return "lyricsfile-line";
+            case LyricsFormat.LYRICSFILE_UNSYNCED:    return "lyricsfile";
             case LyricsFormat.LRC_PLUS:         return "lrc+";
             case LyricsFormat.EXTENDED_LRC:     return "elrc";
             case LyricsFormat.LRC:              return "lrc";
@@ -91,10 +97,12 @@ namespace G4 {
     public string lyrics_format_synced (LyricsFormat format) {
         switch (format) {
             case LyricsFormat.TTML_WORD_SYNCED:
+            case LyricsFormat.LYRICSFILE_WORD_SYNCED:
             case LyricsFormat.LRC_PLUS:
             case LyricsFormat.EXTENDED_LRC:
                 return "Word";
             case LyricsFormat.TTML_LINE_SYNCED:
+            case LyricsFormat.LYRICSFILE_LINE_SYNCED:
             case LyricsFormat.LRC:
                 return "Line";
             default:

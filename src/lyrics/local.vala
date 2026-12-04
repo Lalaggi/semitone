@@ -3,32 +3,59 @@ namespace G4 {
     // ── Local lyric files ─────────────────────────────────────────────
     //
     // Local lyrics live next to the audio file, named after the song stem:
-    //   Song.flac + Song.lrc / Song.lrcplus / Song.ttml
+    //   Song.flac + Song.lrc / Song.lrcplus / Song.ttml / Song.lyricsfile.yaml
     // Extensions and stems are matched case-insensitively (Song.LRC), as
     // files often come from Windows or download tools. All readable
     // candidates are parsed and the best one wins (see provider_fetch_local).
+    //
+    // Lyricsfile is the one format with a compound extension: the spec
+    // requires `.lyricsfile.yaml`, so the extension cannot be taken as the
+    // text after the last dot without also eating the song stem.
 
-    public const string[] LOCAL_LYRICS_EXTENSIONS = { ".lrc", ".lrcplus", ".ttml" };
+    public const string[] LOCAL_LYRICS_EXTENSIONS = {
+        ".lrc", ".lrcplus", ".ttml", ".lyricsfile.yaml", ".lyricsfile"
+    };
+
+    // Longest match wins, so ".lyricsfile.yaml" is not read as ".yaml".
+    private string? lyrics_local_match_extension (string name) {
+        var lower = name.down ();
+        string? best = null;
+        var best_len = 0;
+        foreach (var known in LOCAL_LYRICS_EXTENSIONS) {
+            if (!lower.has_suffix (known)) continue;
+            if (name.length <= known.length) continue;
+            if (known.length > best_len) {
+                best = known;
+                best_len = known.length;
+            }
+        }
+        return best;
+    }
+
+    // Song stem of a lyric file name ("Song.lyricsfile.yaml" -> "Song").
+    private string lyrics_local_name_stem (string name) {
+        var ext = lyrics_local_match_extension (name);
+        if (ext == null) return name;
+        return name.substring (0, name.length - ((!)ext).length);
+    }
 
     public string lyrics_local_extension (string path) {
         var basename = GLib.Path.get_basename (path);
+        var ext = lyrics_local_match_extension (basename);
+        if (ext != null) return (!)ext;
         var dot = basename.last_index_of_char ('.');
         if (dot < 0) return "";
         return basename.substring (dot).down ();
     }
 
-    private bool lyrics_is_local_extension (string ext) {
-        foreach (var known in LOCAL_LYRICS_EXTENSIONS)
-            if (known == ext) return true;
-        return false;
-    }
-
     private int lyrics_local_extension_rank (string ext) {
         switch (ext) {
-            case ".lrcplus": return 0;
-            case ".ttml":    return 1;
-            case ".lrc":     return 2;
-            default:         return 99;
+            case ".lrcplus":        return 0;
+            case ".lyricsfile.yaml": return 1;
+            case ".ttml":           return 2;
+            case ".lyricsfile":     return 3;
+            case ".lrc":            return 4;
+            default:                return 99;
         }
     }
 
@@ -66,11 +93,8 @@ namespace G4 {
                 var i = (!)info;
                 if (i.get_file_type () != FileType.REGULAR) continue;
                 var name = i.get_name ();
-                var dot = name.last_index_of_char ('.');
-                if (dot <= 0) continue;
-                var ext = name.substring (dot).down ();
-                if (!lyrics_is_local_extension (ext)) continue;
-                if (name.substring (0, dot).down () != wanted) continue;
+                if (lyrics_local_match_extension (name) == null) continue;
+                if (lyrics_local_name_stem (name).down () != wanted) continue;
                 result += folder.get_child (name);
             }
         } catch (Error e) {
@@ -143,7 +167,10 @@ namespace G4 {
                              format == LyricsFormat.EXTENDED_LRC ||
                              format == LyricsFormat.TTML_WORD_SYNCED ||
                              format == LyricsFormat.TTML_LINE_SYNCED ||
-                             format == LyricsFormat.TTML_UNSYNCED;
+                             format == LyricsFormat.TTML_UNSYNCED ||
+                             format == LyricsFormat.LYRICSFILE_WORD_SYNCED ||
+                             format == LyricsFormat.LYRICSFILE_LINE_SYNCED ||
+                             format == LyricsFormat.LYRICSFILE_UNSYNCED;
         var wanted_ext = want_lrc_plus ? ".lrcplus" : ".lrc";
 
         if (preferred_path.length > 0 &&

@@ -1068,6 +1068,9 @@ namespace G4 {
                 case LyricsFormat.TTML_WORD_SYNCED: return _("TTML (word-synced)");
                 case LyricsFormat.TTML_LINE_SYNCED: return _("TTML (line-synced)");
                 case LyricsFormat.TTML_UNSYNCED:    return _("TTML (unsynced)");
+                case LyricsFormat.LYRICSFILE_WORD_SYNCED: return _("Lyricsfile (word-synced)");
+                case LyricsFormat.LYRICSFILE_LINE_SYNCED: return _("Lyricsfile (line-synced)");
+                case LyricsFormat.LYRICSFILE_UNSYNCED:    return _("Lyricsfile (unsynced)");
                 case LyricsFormat.LRC_PLUS:         return _("LRC+");
                 case LyricsFormat.EXTENDED_LRC:     return _("Extended LRC");
                 case LyricsFormat.LRC:              return _("LRC");
@@ -1345,7 +1348,9 @@ namespace G4 {
                 }
 
                 var format = detect_lyrics_format (cached_raw);
-                _is_synced = format != LyricsFormat.PLAIN && format != LyricsFormat.TTML_UNSYNCED;
+                _is_synced = format != LyricsFormat.PLAIN
+                    && format != LyricsFormat.TTML_UNSYNCED
+                    && format != LyricsFormat.LYRICSFILE_UNSYNCED;
                 _lines = parse (cached_raw, format);
 
                 if (_lines.length > 0) {

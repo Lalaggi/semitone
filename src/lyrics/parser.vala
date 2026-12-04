@@ -24,6 +24,10 @@ namespace G4 {
 
     public LyricsFormat detect_lyrics_format (string raw) {
         var text = lyrics_normalize_text (raw);
+        // Lyricsfile (YAML) first: its keys are plain text and would
+        // otherwise fall through to the LRC/plain heuristics below.
+        if (lyricsfile_looks_like (text))
+            return lyricsfile_detect_format (text);
         var lower = text.down ();
         if (lower.contains ("<tt") || lower.contains ("<body")) {
             var doc = Xml.Parser.parse_memory (text, text.length);
@@ -163,6 +167,10 @@ namespace G4 {
             case LyricsFormat.TTML_LINE_SYNCED:
             case LyricsFormat.TTML_UNSYNCED:
                 return parse_ttml (text);
+            case LyricsFormat.LYRICSFILE_WORD_SYNCED:
+            case LyricsFormat.LYRICSFILE_LINE_SYNCED:
+            case LyricsFormat.LYRICSFILE_UNSYNCED:
+                return parse_lyricsfile (text);
             case LyricsFormat.LRC_PLUS:
                 return parse_lrc_plus (text);
             case LyricsFormat.EXTENDED_LRC:
@@ -206,7 +214,9 @@ namespace G4 {
             case LyricsFormat.LRC_PLUS:
             case LyricsFormat.EXTENDED_LRC:
             case LyricsFormat.TTML_WORD_SYNCED:
-            case LyricsFormat.TTML_LINE_SYNCED: {
+            case LyricsFormat.TTML_LINE_SYNCED:
+            case LyricsFormat.LYRICSFILE_WORD_SYNCED:
+            case LyricsFormat.LYRICSFILE_LINE_SYNCED: {
                 var canonical = serialize_to_lrc_plus (lines);
                 if (canonical.strip ().length > 0) {
                     content = canonical;
@@ -217,6 +227,15 @@ namespace G4 {
                 }
                 break;
             }
+            case LyricsFormat.LYRICSFILE_UNSYNCED:
+                // Same policy as TTML: no timing to keep, but the import
+                // still lands in the .lrcplus container.
+                content = lyricsfile_plain_raw (content);
+                save_format = LyricsFormat.LYRICSFILE_UNSYNCED;
+                lines = parse_plain (content);
+                is_synced = false;
+                converted = true;
+                break;
             case LyricsFormat.TTML_UNSYNCED:
                 // TTML without timing becomes plain-looking text, but it is
                 // still a TTML import: keep the .lrcplus container per the
@@ -243,7 +262,9 @@ namespace G4 {
     // ── Candidate builder ─────────────────────────────────────────────
 
     public bool lyrics_format_is_synced (LyricsFormat format) {
-        return format != LyricsFormat.PLAIN && format != LyricsFormat.TTML_UNSYNCED;
+        return format != LyricsFormat.PLAIN
+            && format != LyricsFormat.TTML_UNSYNCED
+            && format != LyricsFormat.LYRICSFILE_UNSYNCED;
     }
 
     // Normalizes line endings/BOM and folds all-zero timestamp payloads into
@@ -251,7 +272,9 @@ namespace G4 {
     public string lyrics_normalize_content (string raw, out LyricsFormat format) {
         var text = lyrics_normalize_text (raw);
         format = detect_lyrics_format (text);
-        if (format != LyricsFormat.PLAIN && format != LyricsFormat.TTML_UNSYNCED
+        if (format != LyricsFormat.PLAIN
+                && format != LyricsFormat.TTML_UNSYNCED
+                && format != LyricsFormat.LYRICSFILE_UNSYNCED
                 && lyrics_raw_has_only_zero_timestamps (text)) {
             // No real timing in this file (every timestamp is 00:00.00):
             // present it as plain, unsynced lyrics instead of pretending
@@ -359,6 +382,13 @@ namespace G4 {
     public LyricsCandidate? lyrics_build_candidate (string raw, string provider, int index) {
         LyricsFormat format;
         var content = lyrics_normalize_content (raw, out format);
+        // A lyricsfile can declare `instrumental: true`, in which case it
+        // carries no lines at all and parses to nothing.
+        if ((format == LyricsFormat.LYRICSFILE_WORD_SYNCED
+                || format == LyricsFormat.LYRICSFILE_LINE_SYNCED
+                || format == LyricsFormat.LYRICSFILE_UNSYNCED)
+                && lyricsfile_is_instrumental (content))
+            return lyrics_make_instrumental_candidate (provider, index);
         var parsed = parse (content, format);
         if (parsed.length == 0) return null;
         if (lyrics_lines_are_instrumental_only (parsed))
@@ -375,6 +405,9 @@ namespace G4 {
         var format = detect_lyrics_format (raw);
         if (format == LyricsFormat.TTML_UNSYNCED) {
             return parse_ttml_unsynced_raw (raw);
+        }
+        if (format == LyricsFormat.LYRICSFILE_UNSYNCED) {
+            return lyricsfile_plain_raw (raw);
         }
         return raw;
     }

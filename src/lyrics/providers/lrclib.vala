@@ -27,19 +27,32 @@ namespace G4 {
             } catch {}
             string synced_val = "";
             string plain_val = "";
+            string lyricsfile_val = "";
             string? raw_synced = obj.get_string_member ("syncedLyrics");
             if (raw_synced != null) synced_val = (!)raw_synced;
             string? raw_plain = obj.get_string_member ("plainLyrics");
             if (raw_plain != null) plain_val = (!)raw_plain;
-            return lyrics_build_lrclib_candidate (synced_val, plain_val, instrumental, index);
+            // Lyricsfile is the richest form LRCLIB serves: it carries
+            // line timing plus optional word timing, so it wins whenever
+            // it is present.
+            string? raw_lyricsfile = obj.get_string_member ("lyricsfile");
+            if (raw_lyricsfile != null) lyricsfile_val = (!)raw_lyricsfile;
+            return lyrics_build_lrclib_candidate (lyricsfile_val, synced_val, plain_val, instrumental, index);
         } catch (Error e) {
             return null;
         }
     }
 
-    private LyricsCandidate? lyrics_build_lrclib_candidate (string synced, string plain, bool instrumental, int index) {
+    private LyricsCandidate? lyrics_build_lrclib_candidate (string lyricsfile, string synced, string plain, bool instrumental, int index) {
         if (instrumental) {
             return lyrics_make_instrumental_candidate ("LRCLib", index);
+        }
+        if (lyricsfile.strip ().length > 0) {
+            // lyrics_build_candidate detects the format, converts to the
+            // canonical LRC+ representation and scores it like any other
+            // source, so word-synced lyricsfiles rank above plain LRC.
+            var from_file = lyrics_build_candidate (lyricsfile, "LRCLib", index);
+            if (from_file != null) return from_file;
         }
         if (synced.length > 0) {
             var parsed = parse_lrc (synced);
