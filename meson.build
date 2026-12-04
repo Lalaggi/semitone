@@ -1,7 +1,7 @@
 project(
   'semitone', [ 'vala', 'c' ],
   version: '1.7.0',
-  license: 'GPL3'
+  license: 'GPL-3.0-or-later'
 )
 
 if get_option('prefix') != '/usr'

@@ -4,7 +4,7 @@
 
 A lightweight GTK4/libadwaita music player for Linux, written in Vala. Semitone plays your local music collection with gapless GStreamer playback, synced (LRC) lyrics, a 6-band graphic equalizer, ReplayGain normalization, playlists, and MPRIS media controls — in a fast, adaptive GNOME-friendly interface for desktop, tablet, and mobile.
 
-**Canonical source:** [gitlab.com/Lalaggi/semitone](https://gitlab.com/Lalaggi/semitone) · Mirrors on GitHub and Codeberg · **License:** GPL-3.0 — see [LICENSE](LICENSE)
+**Canonical source:** [gitlab.com/Lalaggi/semitone](https://gitlab.com/Lalaggi/semitone) · Mirrors on GitHub and Codeberg · **License:** GPL-3.0-or-later — see [LICENSE](LICENSE)
 
 > **Fork note:** Semitone is a fork of [Gapless](https://github.com/neithern/g4music) (formerly G4Music) by neithern, extended with synced lyrics, an in-app equalizer, and many other improvements. Upstream history is preserved where practical; see release notes in the AppStream metadata for inherited changes.
 
