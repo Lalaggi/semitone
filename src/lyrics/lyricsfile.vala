@@ -517,7 +517,7 @@ namespace G4 {
     private int64 lyricsfile_int_member (LyricsYamlNode node, string key) {
         var n = node.member (key);
         if (n == null) return -1;
-        var s = (!)n.scalar.strip ();
+        var s = ((!) n).scalar.strip ();
         if (s.length == 0) return -1;
         // The spec allows integers only; accept a plain decimal form and
         // reject anything else rather than silently truncating.
@@ -538,14 +538,14 @@ namespace G4 {
     private bool lyricsfile_bool_member (LyricsYamlNode node, string key) {
         var n = node.member (key);
         if (n == null) return false;
-        var s = (!)n.scalar.strip ().down ();
+        var s = ((!) n).scalar.strip ().down ();
         return s == "true" || s == "yes" || s == "on";
     }
 
     private string lyricsfile_string_member (LyricsYamlNode node, string key) {
         var n = node.member (key);
         if (n == null) return "";
-        return (!)n.scalar;
+        return ((!) n).scalar;
     }
 
     // Word-level timing. The spec puts the separating whitespace inside
