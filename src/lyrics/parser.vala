@@ -1683,6 +1683,45 @@ namespace G4 {
         return result;
     }
 
+    private void ttml_line_display_text (Xml.Node* node, StringBuilder main_sb,
+                                         StringBuilder bg_sb, bool in_bg) {
+        for (var child = node->children; child != null; child = child->next) {
+            if (child->type != Xml.ElementType.ELEMENT_NODE) {
+                if (child->type != Xml.ElementType.TEXT_NODE
+                        && child->type != Xml.ElementType.CDATA_SECTION_NODE)
+                    continue;
+                var t = child->get_content ();
+                if (t.length == 0) continue;
+                if (in_bg) bg_sb.append (t);
+                else main_sb.append (t);
+                continue;
+            }
+            bool child_bg = in_bg;
+            if (child->name == "span") {
+                var role = child->get_prop ("role");
+                if (role != null && (!)role == "x-bg") {
+                    // Separate x-bg wrappers are distinct background phrases,
+                    // not syllable continuations: keep a space between them.
+                    if (!in_bg && bg_sb.len > 0) {
+                        var bg_so_far = bg_sb.str;
+                        if (!bg_so_far.has_suffix (" ")
+                                && !bg_so_far.has_suffix ("\t")
+                                && !bg_so_far.has_suffix ("\n"))
+                            bg_sb.append_c (' ');
+                    }
+                    child_bg = true;
+                }
+            }
+            ttml_line_display_text (child, main_sb, bg_sb, child_bg);
+        }
+    }
+
+    private string ttml_clean_display_text (string s) {
+        var t = s.strip ();
+        while (t.contains ("  ")) t = t.replace ("  ", " ");
+        return t;
+    }
+
     private LyricLine[] parse_ttml_line_synced (Xml.Node* body, HashTable<string,string>? agents = null, HashTable<string,string>? agent_types = null) {
         LyricLine[] result = {};
         for (var div = body->children; div != null; div = div->next) {
@@ -1778,16 +1817,37 @@ namespace G4 {
                     }
                 }
 
+                // Role-aware display text. In line-synced TTML the spans
+                // normally carry no per-word timing, so main_words stays
+                // empty and p->get_content() would fold x-bg vocals into the
+                // lead line. Walk the tree instead, routing x-bg span text
+                // (including nested spans) to a separate background line.
+                var main_display_sb = new StringBuilder ();
+                var bg_display_sb = new StringBuilder ();
+                ttml_line_display_text (p, main_display_sb, bg_display_sb, false);
+                var main_display = ttml_clean_display_text (main_display_sb.str);
+                var bg_display = ttml_clean_display_text (bg_display_sb.str);
+                if (main_display.length == 0 && bg_display.length == 0)
+                    main_display = p_content.strip ();
+
                 // Display text joins syllable continuations without spaces so
                 // "Def"+"y"+"ing" renders "Defying", not "Def y ing".
-                var line_text = main_words.length > 0 ? join_lyric_words (main_words) : p_content.strip ();
-                if (line_text.length == 0) continue;
+                var line_text = main_words.length > 0 ? join_lyric_words (main_words)
+                                                     : main_display;
+                if (line_text.length == 0 && bg_words.length == 0 && bg_display.length == 0)
+                    continue;
 
-                LyricLine main_line = { ms, line_text, main_words, voice_role, voice_display, "", "", "", "", voice_type, div_section };
-                result += main_line;
+                if (line_text.length > 0) {
+                    LyricLine main_line = { ms, line_text, main_words, voice_role, voice_display, "", "", "", "", voice_type, div_section };
+                    result += main_line;
+                }
 
                 if (bg_words.length > 0) {
                     LyricLine bg_line = { ms, join_lyric_words (bg_words), bg_words, "bg", "", "", "", "", "", "", div_section };
+                    result += bg_line;
+                } else if (bg_display.length > 0) {
+                    LyricWord[] empty_words = {};
+                    LyricLine bg_line = { ms, bg_display, empty_words, "bg", "", "", "", "", "", "", div_section };
                     result += bg_line;
                 }
             }
@@ -2106,6 +2166,21 @@ namespace G4 {
         return "";
     }
 
+    private string serialize_header_text (LyricLine l) {
+        // A line-synced background block has no timing line, so LRC+ cannot
+        // carry its {bg} marker (strict isolation, §7.4). Keep the marker in
+        // the one place legacy LRC can express it: the conventional
+        // parenthesised background-vocal text. Our reader already folds
+        // "(…)" back into a separate bg line, so a canonical round-trip
+        // (cache, edit/save) preserves the role instead of flattening it
+        // into an ordinary line.
+        if (l.words.length == 0 && l.voice_role == "bg" && l.text.length > 0
+                && !l.text.contains ("(") && !l.text.contains (")")) {
+            return "(%s)".printf (l.text);
+        }
+        return l.text;
+    }
+
     private string build_timing_attr_block (LyricLine l) {
         // Line-level attrs are serialized ONLY on the timing line, never on
         // the header, so legacy players (which display [mm:ss.xx]Text and
@@ -2195,9 +2270,11 @@ namespace G4 {
                 last_section = "";
             }
             // Headers are ALWAYS bare [mm:ss.xx]Text — no {…} block ever —
-            // so legacy players print clean lyrics verbatim.
+            // so legacy players print clean lyrics verbatim. The one exception
+            // is a wordless bg line, which has no timing line to carry {bg};
+            // serialize_header_text keeps it parenthesised instead.
             sb.append ("[%s]".printf (format_ms_as_timestamp (l.time_ms)));
-            sb.append (encode_html_entities (l.text));
+            sb.append (encode_html_entities (serialize_header_text (l)));
             sb.append_c ('\n');
 
             if (l.words.length > 0) {

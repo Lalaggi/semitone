@@ -8,7 +8,7 @@ namespace G4 {
         return GLib.Path.build_filename (cache_dir, hash + ".json");
     }
 
-    public void lyrics_save_cache (string uri, string raw, string provider, int64 offset) {
+    public void lyrics_save_cache (string uri, string raw, string provider, int64 offset, string source = "") {
         if (uri.length == 0) return;
         var path = lyrics_cache_path (uri);
         var now = (int64) GLib.get_real_time () / 1000000;
@@ -25,6 +25,13 @@ namespace G4 {
         builder.add_int_value (offset);
         builder.set_member_name ("lyrics");
         builder.add_string_value (raw);
+        // Canonical LRC+ cannot represent every source detail (e.g. a
+        // line-synced voice with no word timing). Keep the provider's own
+        // text too so re-opening reparses the format it came from.
+        if (source.length > 0) {
+            builder.set_member_name ("source");
+            builder.add_string_value (source);
+        }
         builder.end_object ();
 
             var gen = new Json.Generator ();
@@ -38,10 +45,11 @@ namespace G4 {
         }
     }
 
-    public bool lyrics_load_cache (string uri, out string raw, out string provider, out int64 offset) {
+    public bool lyrics_load_cache (string uri, out string raw, out string provider, out int64 offset, out string source) {
         raw = "";
         provider = "";
         offset = 0;
+        source = "";
 
         if (uri.length == 0) return false;
         var path = lyrics_cache_path (uri);
@@ -61,6 +69,8 @@ namespace G4 {
             provider = obj.get_string_member ("provider");
             offset = obj.get_int_member ("offset_ms");
             raw = obj.get_string_member ("lyrics");
+            if (obj.has_member ("source"))
+                source = obj.get_string_member ("source");
 
             if (raw.length == 0)
                 return false;

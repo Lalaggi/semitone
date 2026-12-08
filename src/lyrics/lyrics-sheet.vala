@@ -18,6 +18,10 @@ namespace G4 {
         private int64 _offset_ms = 0;
         private string _current_uri = "";
         private string _current_raw = "";
+        // The provider's own text for this lyric (TTML, line-synced LRC, …).
+        // Canonical LRC+ cannot express every format detail, so the cache
+        // keeps this too and reparses it on the next open.
+        private string _current_source_raw = "";
         // Path of the local .lrc/.lrcplus/.ttml file this lyric came from,
         // when known. Used to write edits back to the same source.
         private string _current_local_path = "";
@@ -178,7 +182,7 @@ namespace G4 {
             minus_btn.clicked.connect (() => {
                 _offset_ms -= 50;
                 update_offset_ui ();
-                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms);
+                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms, _current_source_raw);
             });
 
             _offset_label = new Gtk.Label ("0ms");
@@ -202,7 +206,7 @@ namespace G4 {
                 if (v == _offset_ms) return;
                 _offset_ms = v;
                 update_offset_label ();
-                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms);
+                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms, _current_source_raw);
             });
 
             var plus_btn = new Gtk.Button.from_icon_name ("list-add-symbolic");
@@ -212,7 +216,7 @@ namespace G4 {
             plus_btn.clicked.connect (() => {
                 _offset_ms += 50;
                 update_offset_ui ();
-                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms);
+                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms, _current_source_raw);
             });
 
             _offset_box.append (minus_btn);
@@ -1128,10 +1132,11 @@ namespace G4 {
             }
 
             _current_raw = prepared;
+            _current_source_raw = prepared;
             _lines = lines;
             _is_synced = is_synced;
             _offset_box.visible = _is_synced;
-            lyrics_save_cache (_current_uri, prepared, "Local", _offset_ms);
+            lyrics_save_cache (_current_uri, prepared, "Local", _offset_ms, prepared);
 
             var music = _app.current_music;
             if (music != null) {
@@ -1296,6 +1301,7 @@ namespace G4 {
             _fade_active = {};
             _previous_first_active = -1;
             _current_raw = "";
+            _current_source_raw = "";
             _current_local_path = "";
             _offset_ms = 0;
             update_offset_ui ();
@@ -1328,11 +1334,13 @@ namespace G4 {
                 }
             }
 
-            string cached_raw, cached_provider;
+            string cached_raw, cached_provider, cached_source;
             int64 cached_offset;
-            if (lyrics_load_cache (_current_uri, out cached_raw, out cached_provider, out cached_offset)) {
+            if (lyrics_load_cache (_current_uri, out cached_raw, out cached_provider, out cached_offset, out cached_source)) {
                 cached_raw = lyrics_normalize_text (cached_raw);
+                cached_source = lyrics_normalize_text (cached_source);
                 _current_raw = cached_raw;
+                _current_source_raw = cached_source;
                 _offset_ms = cached_offset;
                 if (cached_provider.has_prefix ("Local"))
                     _current_local_path = lyrics_preferred_local_path (m);
@@ -1347,11 +1355,15 @@ namespace G4 {
                     return;
                 }
 
-                var format = detect_lyrics_format (cached_raw);
-                _is_synced = format != LyricsFormat.PLAIN
-                    && format != LyricsFormat.TTML_UNSYNCED
-                    && format != LyricsFormat.LYRICSFILE_UNSYNCED;
-                _lines = parse (cached_raw, format);
+                // Reparse the provider's source when available: e.g. TTML
+                // agent/x-bg roles and parenthesised backgrounds survive
+                // there, while canonical LRC+ can only carry voices that
+                // have word timings.
+                var parse_raw = cached_source.length > 0 ? cached_source : cached_raw;
+                LyricsFormat format;
+                var content = lyrics_normalize_content (parse_raw, out format);
+                _is_synced = lyrics_format_is_synced (format);
+                _lines = parse (content, format);
 
                 if (_lines.length > 0) {
                     _loading_in_progress = false;
@@ -1407,22 +1419,25 @@ namespace G4 {
                 _current_local_path = c.local_path;
             if (c.lines.length == 0 && c.raw == "[instrumental]") {
                 _current_raw = "[instrumental]";
+                _current_source_raw = "[instrumental]";
                 _lines = {};
                 _is_synced = false;
                 set_provider (c.provider);
-                lyrics_save_cache (_current_uri, _current_raw, c.provider, 0);
+                lyrics_save_cache (_current_uri, _current_raw, c.provider, 0, _current_source_raw);
                 show_instrumental ();
                 return;
             }
+            var source_raw = c.raw.length > 0 ? lyrics_normalize_text (c.raw) : "";
             if (c.is_synced) {
                 _current_raw = serialize_to_lrc_plus (c.lines);
             } else {
                 _current_raw = lyrics_convert_to_plaintext (c.raw);
             }
+            _current_source_raw = source_raw;
             _lines = c.lines;
             _is_synced = c.is_synced;
             set_provider (c.provider);
-            lyrics_save_cache (_current_uri, _current_raw, c.provider, 0);
+            lyrics_save_cache (_current_uri, _current_raw, c.provider, 0, _current_source_raw);
             populate_list ();
         }
 
