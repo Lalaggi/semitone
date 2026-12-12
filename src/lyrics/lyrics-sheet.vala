@@ -22,6 +22,12 @@ namespace G4 {
         // Canonical LRC+ cannot express every format detail, so the cache
         // keeps this too and reparses it on the next open.
         private string _current_source_raw = "";
+        // Submitter credit for the currently shown lyrics (Unison terms).
+        // Kept so offset tweaks re-save the cache with the credit intact,
+        // and so a cached Unison lyric can re-render its attribution.
+        private string _current_submitter_name = "";
+        private string _current_submitter_key_id = "";
+        private string _current_source_id = "";
         // Path of the local .lrc/.lrcplus/.ttml file this lyric came from,
         // when known. Used to write edits back to the same source.
         private string _current_local_path = "";
@@ -182,7 +188,7 @@ namespace G4 {
             minus_btn.clicked.connect (() => {
                 _offset_ms -= 50;
                 update_offset_ui ();
-                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms, _current_source_raw);
+                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms, _current_source_raw, _current_submitter_name, _current_submitter_key_id, _current_source_id);
             });
 
             _offset_label = new Gtk.Label ("0ms");
@@ -206,7 +212,7 @@ namespace G4 {
                 if (v == _offset_ms) return;
                 _offset_ms = v;
                 update_offset_label ();
-                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms, _current_source_raw);
+                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms, _current_source_raw, _current_submitter_name, _current_submitter_key_id, _current_source_id);
             });
 
             var plus_btn = new Gtk.Button.from_icon_name ("list-add-symbolic");
@@ -216,7 +222,7 @@ namespace G4 {
             plus_btn.clicked.connect (() => {
                 _offset_ms += 50;
                 update_offset_ui ();
-                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms, _current_source_raw);
+                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms, _current_source_raw, _current_submitter_name, _current_submitter_key_id, _current_source_id);
             });
 
             _offset_box.append (minus_btn);
@@ -925,10 +931,27 @@ namespace G4 {
 
         // ── UI state ─────────────────────────────────────────────────
 
-        private void set_provider (string name) {
+        private void set_provider (string name, string submitter_name = "", string submitter_key_id = "", string source_id = "") {
             if (name == "LRC.red" || name == "LRC.red (cached)") {
                 string suffix = name == "LRC.red (cached)" ? " (cached)" : "";
                 _provider_label.set_markup ("<a href=\"https://lrc.red\">LRC.red</a>" + suffix);
+            } else if (name == "Unison" || name == "Unison (cached)") {
+                // Unison terms: credit Unison and the submitter, both linked —
+                // Unison to the song page, the submitter to their curator
+                // page. Falls back to a plain "Unison" label if the API (or an
+                // older cache entry) carried no submitter/video id.
+                string suffix = name == "Unison (cached)" ? " (cached)" : "";
+                string unison_text = "Unison";
+                if (source_id.length > 0)
+                    unison_text = "<a href=\"https://unison.betterlyrics.org/song/%s\">Unison</a>".printf (source_id);
+                if (submitter_name.length > 0) {
+                    string submitter_text = Markup.escape_text (submitter_name);
+                    if (submitter_key_id.length > 0)
+                        submitter_text = "<a href=\"https://unison.betterlyrics.org/curator/%s\">%s</a>".printf (submitter_key_id, submitter_text);
+                    _provider_label.set_markup ("Lyrics from %s · submitted by %s%s".printf (unison_text, submitter_text, suffix));
+                } else {
+                    _provider_label.set_markup (unison_text + suffix);
+                }
             } else {
                 _provider_label.set_text (name);
             }
@@ -1302,6 +1325,9 @@ namespace G4 {
             _previous_first_active = -1;
             _current_raw = "";
             _current_source_raw = "";
+            _current_submitter_name = "";
+            _current_submitter_key_id = "";
+            _current_source_id = "";
             _current_local_path = "";
             _offset_ms = 0;
             update_offset_ui ();
@@ -1335,8 +1361,9 @@ namespace G4 {
             }
 
             string cached_raw, cached_provider, cached_source;
+            string cached_submitter_name, cached_submitter_key_id, cached_source_id;
             int64 cached_offset;
-            if (lyrics_load_cache (_current_uri, out cached_raw, out cached_provider, out cached_offset, out cached_source)) {
+            if (lyrics_load_cache (_current_uri, out cached_raw, out cached_provider, out cached_offset, out cached_source, out cached_submitter_name, out cached_submitter_key_id, out cached_source_id)) {
                 cached_raw = lyrics_normalize_text (cached_raw);
                 cached_source = lyrics_normalize_text (cached_source);
                 _current_raw = cached_raw;
@@ -1345,7 +1372,10 @@ namespace G4 {
                 if (cached_provider.has_prefix ("Local"))
                     _current_local_path = lyrics_preferred_local_path (m);
                 update_offset_ui ();
-                set_provider (cached_provider + " (cached)");
+                _current_submitter_name = cached_submitter_name;
+                _current_submitter_key_id = cached_submitter_key_id;
+                _current_source_id = cached_source_id;
+                set_provider (cached_provider + " (cached)", cached_submitter_name, cached_submitter_key_id, cached_source_id);
 
                 if (cached_provider == "instrumental" || cached_raw == "[instrumental]") {
                     _lines = {};
@@ -1420,10 +1450,13 @@ namespace G4 {
             if (c.lines.length == 0 && c.raw == "[instrumental]") {
                 _current_raw = "[instrumental]";
                 _current_source_raw = "[instrumental]";
+                _current_submitter_name = c.submitter_name;
+                _current_submitter_key_id = c.submitter_key_id;
+                _current_source_id = c.source_id;
                 _lines = {};
                 _is_synced = false;
-                set_provider (c.provider);
-                lyrics_save_cache (_current_uri, _current_raw, c.provider, 0, _current_source_raw);
+                set_provider (c.provider, c.submitter_name, c.submitter_key_id, c.source_id);
+                lyrics_save_cache (_current_uri, _current_raw, c.provider, 0, _current_source_raw, c.submitter_name, c.submitter_key_id, c.source_id);
                 show_instrumental ();
                 return;
             }
@@ -1434,10 +1467,13 @@ namespace G4 {
                 _current_raw = lyrics_convert_to_plaintext (c.raw);
             }
             _current_source_raw = source_raw;
+            _current_submitter_name = c.submitter_name;
+            _current_submitter_key_id = c.submitter_key_id;
+            _current_source_id = c.source_id;
             _lines = c.lines;
             _is_synced = c.is_synced;
-            set_provider (c.provider);
-            lyrics_save_cache (_current_uri, _current_raw, c.provider, 0, _current_source_raw);
+            set_provider (c.provider, c.submitter_name, c.submitter_key_id, c.source_id);
+            lyrics_save_cache (_current_uri, _current_raw, c.provider, 0, _current_source_raw, c.submitter_name, c.submitter_key_id, c.source_id);
             populate_list ();
         }
 

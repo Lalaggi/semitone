@@ -61,7 +61,7 @@ namespace G4 {
                     return lyrics_make_instrumental_candidate ("LRCLib", index);
                 }
                 var score = lyrics_score_candidate (parsed, LyricsFormat.LRC, index, "LRCLib");
-                LyricsCandidate c = { synced, "LRCLib", parsed, true, score, LyricsFormat.LRC, "" };
+                LyricsCandidate c = { synced, "LRCLib", parsed, true, score, LyricsFormat.LRC, "", "", "", "" };
                 return c;
             }
         }
@@ -72,7 +72,7 @@ namespace G4 {
                     return lyrics_make_instrumental_candidate ("LRCLib", index);
                 }
                 var score = lyrics_score_candidate (parsed, LyricsFormat.PLAIN, index, "LRCLib");
-                LyricsCandidate c = { plain, "LRCLib", parsed, false, score, LyricsFormat.PLAIN, "" };
+                LyricsCandidate c = { plain, "LRCLib", parsed, false, score, LyricsFormat.PLAIN, "", "", "", "" };
                 return c;
             }
         }
