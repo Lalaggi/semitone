@@ -1,6 +1,14 @@
 namespace G4 {
 
     private const string UNISON_BASE_URL = "https://unison.boidu.dev";
+    // Attribution (Unison terms, required by 7 February 2027): any app that
+    // shows Unison lyrics must credit Unison and the submitter — "Lyrics
+    // from Unison · submitted by <submitter.displayName>", with Unison
+    // linked to its song page and the submitter linked to their curator
+    // page. Every lyric response carries submitter.displayName/keyId and
+    // videoId, so both are threaded onto the candidate in
+    // unison_build_from_data and rendered by the lyrics sheet next to the
+    // lyrics (see set_provider).
     // Metadata-search hits are unverified (Unison ranks by community votes, so a
     // popular wrong song can outrank the right one). Penalize them so a matching
     // result from another provider beats an unverified Unison match.
@@ -61,7 +69,18 @@ namespace G4 {
     private LyricsCandidate? unison_build_from_data (Json.Object data, int index) {
         string lyrics = unison_get_string_member (data, "lyrics");
         if (lyrics.strip ().length == 0) return null;
-        return lyrics_build_candidate (lyrics, "Unison", index);
+        string submitter_name = "";
+        string submitter_key_id = "";
+        if (data.has_member ("submitter")) {
+            var submitter = data.get_object_member ("submitter");
+            if (submitter != null) {
+                submitter_name = unison_get_string_member (submitter, "displayName");
+                submitter_key_id = unison_get_string_member (submitter, "keyId");
+            }
+        }
+        return lyrics_build_candidate_with_credit (lyrics, "Unison", index,
+                                                   submitter_name, submitter_key_id,
+                                                   unison_get_string_member (data, "videoId"));
     }
 
     // Build a candidate from a metadata-search record: requires song/artist

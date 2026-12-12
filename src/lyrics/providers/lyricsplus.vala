@@ -129,7 +129,7 @@ namespace G4 {
         if (lyrics_lines_are_instrumental_only (parsed))
             return lyrics_make_instrumental_candidate (provider_name, index);
         var score = lyrics_score_candidate (parsed, LyricsFormat.PLAIN, index, provider_name);
-        LyricsCandidate c = { raw, provider_name, parsed, false, score, LyricsFormat.PLAIN, "" };
+        LyricsCandidate c = { raw, provider_name, parsed, false, score, LyricsFormat.PLAIN, "", "", "", "" };
         return c;
     }
 

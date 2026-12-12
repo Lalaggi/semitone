@@ -47,6 +47,14 @@ namespace G4 {
         // Absolute local path when the candidate came from a file next to the
         // audio (Local provider). Empty for network providers.
         public string local_path;
+        // Submitter credit for providers whose terms require it (Unison:
+        // "Lyrics from Unison · submitted by <name>"). Empty when the
+        // provider carries no submitter or the API omitted it.
+        public string submitter_name;
+        public string submitter_key_id;
+        // Unison song page id (videoId) for the "Lyrics from Unison" link.
+        // Empty for other providers.
+        public string source_id;
     }
 
     public struct LrclibResult {

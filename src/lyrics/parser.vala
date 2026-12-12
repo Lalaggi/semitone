@@ -375,11 +375,28 @@ namespace G4 {
     // trust bonuses apply (e.g. Local outranks network lyric providers).
     public LyricsCandidate lyrics_make_instrumental_candidate (string provider, int index) {
         var score = lyrics_score_candidate ({}, LyricsFormat.PLAIN, index, provider);
-        LyricsCandidate c = { "[instrumental]", provider, {}, false, score, LyricsFormat.PLAIN, "" };
+        LyricsCandidate c = { "[instrumental]", provider, {}, false, score, LyricsFormat.PLAIN, "", "", "", "" };
         return c;
     }
 
+    // Credit-aware variant of lyrics_build_candidate: providers whose terms
+    // require submitter attribution (Unison) pass the submitter's display
+    // name/key id and the source page id through here. All other providers
+    // keep calling lyrics_build_candidate, which forwards empty credit.
+    public LyricsCandidate? lyrics_build_candidate_with_credit (string raw, string provider, int index,
+                                                                string submitter_name = "",
+                                                                string submitter_key_id = "",
+                                                                string source_id = "") {
+        return lyrics_build_candidate_inner (raw, provider, index, submitter_name, submitter_key_id, source_id);
+    }
+
     public LyricsCandidate? lyrics_build_candidate (string raw, string provider, int index) {
+        return lyrics_build_candidate_inner (raw, provider, index, "", "", "");
+    }
+
+    private LyricsCandidate? lyrics_build_candidate_inner (string raw, string provider, int index,
+                                                           string submitter_name, string submitter_key_id,
+                                                           string source_id) {
         LyricsFormat format;
         var content = lyrics_normalize_content (raw, out format);
         // A lyricsfile can declare `instrumental: true`, in which case it
@@ -395,7 +412,7 @@ namespace G4 {
             return lyrics_make_instrumental_candidate (provider, index);
         bool synced = lyrics_format_is_synced (format);
         var score = lyrics_score_candidate (parsed, format, index, provider);
-        LyricsCandidate c = { content, provider, parsed, synced, score, format, "" };
+        LyricsCandidate c = { content, provider, parsed, synced, score, format, "", submitter_name, submitter_key_id, source_id };
         return c;
     }
 

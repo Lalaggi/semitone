@@ -8,7 +8,8 @@ namespace G4 {
         return GLib.Path.build_filename (cache_dir, hash + ".json");
     }
 
-    public void lyrics_save_cache (string uri, string raw, string provider, int64 offset, string source = "") {
+    public void lyrics_save_cache (string uri, string raw, string provider, int64 offset, string source = "",
+                                   string submitter_name = "", string submitter_key_id = "", string source_id = "") {
         if (uri.length == 0) return;
         var path = lyrics_cache_path (uri);
         var now = (int64) GLib.get_real_time () / 1000000;
@@ -32,6 +33,21 @@ namespace G4 {
             builder.set_member_name ("source");
             builder.add_string_value (source);
         }
+        // Submitter credit (Unison terms): persisted so the attribution
+        // survives the 7-day cache and re-opening the track, not just the
+        // fetch that produced it. Absent on pre-existing cache entries.
+        if (submitter_name.length > 0) {
+            builder.set_member_name ("submitter_name");
+            builder.add_string_value (submitter_name);
+        }
+        if (submitter_key_id.length > 0) {
+            builder.set_member_name ("submitter_key_id");
+            builder.add_string_value (submitter_key_id);
+        }
+        if (source_id.length > 0) {
+            builder.set_member_name ("source_id");
+            builder.add_string_value (source_id);
+        }
         builder.end_object ();
 
             var gen = new Json.Generator ();
@@ -45,11 +61,15 @@ namespace G4 {
         }
     }
 
-    public bool lyrics_load_cache (string uri, out string raw, out string provider, out int64 offset, out string source) {
+    public bool lyrics_load_cache (string uri, out string raw, out string provider, out int64 offset, out string source,
+                                   out string submitter_name, out string submitter_key_id, out string source_id) {
         raw = "";
         provider = "";
         offset = 0;
         source = "";
+        submitter_name = "";
+        submitter_key_id = "";
+        source_id = "";
 
         if (uri.length == 0) return false;
         var path = lyrics_cache_path (uri);
@@ -71,6 +91,12 @@ namespace G4 {
             raw = obj.get_string_member ("lyrics");
             if (obj.has_member ("source"))
                 source = obj.get_string_member ("source");
+            if (obj.has_member ("submitter_name"))
+                submitter_name = obj.get_string_member ("submitter_name");
+            if (obj.has_member ("submitter_key_id"))
+                submitter_key_id = obj.get_string_member ("submitter_key_id");
+            if (obj.has_member ("source_id"))
+                source_id = obj.get_string_member ("source_id");
 
             if (raw.length == 0)
                 return false;
