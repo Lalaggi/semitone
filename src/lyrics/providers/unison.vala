@@ -74,8 +74,8 @@ namespace G4 {
         if (data.has_member ("submitter")) {
             var submitter = data.get_object_member ("submitter");
             if (submitter != null) {
-                submitter_name = unison_get_string_member (submitter, "displayName");
-                submitter_key_id = unison_get_string_member (submitter, "keyId");
+                submitter_name = unison_get_string_member ((!)submitter, "displayName");
+                submitter_key_id = unison_get_string_member ((!)submitter, "keyId");
             }
         }
         return lyrics_build_candidate_with_credit (lyrics, "Unison", index,
