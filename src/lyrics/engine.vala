@@ -37,17 +37,29 @@ namespace G4 {
 
         double order_score = GLib.Math.fmax (0.0, (10.0 - provider_index) * 1.5);
 
+        // Provider trust bonuses, tuned from actual usage: BetterLyrics
+        // and Unison are the most reliable in practice, while LRC.red
+        // and LRCLIB are demoted (often poorly synced despite word-tier
+        // formats). Providers not listed here get no trust adjustment.
         double trust_bonus = 0.0;
         if (provider_name == "Local")
             trust_bonus = 999.0;
-        else if (provider_name == "LRC.red")
-            trust_bonus = 4.0;
         else if (provider_name == "BetterLyrics")
-            trust_bonus = 3.0;
+            trust_bonus = 6.0;
         else if (provider_name == "Unison")
+            trust_bonus = 4.0;
+        else if (provider_name == "Lyrically" || provider_name == "ReccoBeats")
+            trust_bonus = 3.0;
+        else if (provider_name == "NetEase" || provider_name == "KuGou"
+                 || provider_name == "Apple Music - LyricsPlus"
+                 || provider_name == "Deezer - LyricsPlus")
             trust_bonus = 2.0;
-        else if (provider_name == "LRCLib" || provider_name == "Lyrically" || provider_name == "ReccoBeats")
+        else if (provider_name == "QQ - LyricsPlus")
             trust_bonus = 1.0;
+        else if (provider_name == "LRC.red")
+            trust_bonus = -2.0;
+        else if (provider_name == "LRCLib")
+            trust_bonus = -3.0;
 
         return quality_score + completion_score + synced_pref + order_score + trust_bonus;
     }
