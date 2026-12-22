@@ -27,7 +27,7 @@ namespace G4 {
     };
 
     public const string DEFAULT_PROVIDER_ORDER =
-        "local,lrc-red,unison,betterlyrics,lrclib,netease,kugou,reccobeats,paxsenix,lyricsplus-apple,lyricsplus-qq,lyricsplus-deezer,lyricsplus-musixmatch,simpmusic,megalobiz,genius,musixmatch";
+        "local,betterlyrics,unison,paxsenix,reccobeats,netease,kugou,lyricsplus-apple,lyricsplus-qq,lyricsplus-deezer,lrc-red,lrclib,lyricsplus-musixmatch,simpmusic,megalobiz,genius,musixmatch";
 
     // NOTE: enabled gating happens in the engine (lyrics-local-enabled), not here.
     public async LyricsCandidate? provider_fetch_local (Music music, int duration_ms, Settings settings, int index, GLib.Cancellable? cancellable = null) {

@@ -89,10 +89,13 @@ fraction    = 1*3DIGIT         ; centisecond to millisecond precision
   where `scaled` is the fraction scaled to milliseconds: 1 digit ×100,
   2 digits ×10, 3 digits ×1 (`00:01.3` = 1300 ms, `00:01.31` = 1310 ms,
   `00:01.318` = 1318 ms).
-- Writers MUST emit exactly two fraction digits (centiseconds), zero-padded
-  two-digit minutes and seconds: `[%02d:%02d.%02d]`. Sub-centisecond
-  precision is intentionally lost on write (10 ms granularity); readers
-  accept 1–3 digits so written files round-trip.
+- Writers MUST emit exactly two fraction digits (centiseconds) in
+  line-header timestamps and exactly three (milliseconds) in word-timing
+  units, zero-padded two-digit minutes and seconds: header
+  `[%02d:%02d.%02d]`, word `<[%02d:%02d.%03d,...]>`. Line headers
+  intentionally stay centisecond (10 ms granularity) for legacy LRC
+  players; word units carry full millisecond precision. Readers accept
+  1–3 digits so written files round-trip.
 - A timestamp is **malformed** if it does not have the shape above (exactly
   one `:` separating minutes from `seconds.fraction`, exactly one `.`, 1–3
   fraction characters). Readers MUST skip lines whose timestamp is malformed.
@@ -507,7 +510,8 @@ word-level `style`/`effect`.
    block (omitted when empty), then `<start,end>` (+ optional per-word
    `{style|effect}`) + encoded word text per unit, joined with a space
    **iff the next unit starts a new word** (§4.3).
-4. Encode text per §8. Truncation to centiseconds loses ≤9 ms; because
+4. Encode text per §8. Line-header timestamps truncate to centiseconds
+   (≤9 ms, legacy compat); word units are exact milliseconds. Because
    readers accept 1–3 fraction digits, a written file MUST re-parse to
    identical timestamps (convert floating-point seconds to integer
    milliseconds by rounding to nearest, never truncating, or the well-known

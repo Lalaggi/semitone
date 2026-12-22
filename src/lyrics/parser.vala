@@ -2159,6 +2159,21 @@ namespace G4 {
         return "%02lld:%02lld.%02lld".printf (mins, secs, cs);
     }
 
+    // Millisecond variant for word-timing units only. Readers accept 1-3
+    // fraction digits (parse_timestamp), so 3-digit word tags round-trip
+    // exactly; line headers stay centisecond for legacy LRC players.
+    public string format_ms_as_timestamp_ms (int64 ms) {
+        int64 mins = ms / 1000 / 60;
+        int64 secs = (ms / 1000) % 60;
+        int64 msec = ms % 1000;
+        return "%02lld:%02lld.%03lld".printf (mins, secs, msec);
+    }
+
+    public string format_sec_as_timestamp_ms (double sec) {
+        int64 ms = round_sec_to_ms (sec);
+        return format_ms_as_timestamp_ms (ms);
+    }
+
     public string format_sec_as_timestamp (double sec) {
         // round to nearest ms (see round_sec_to_ms): truncating the inexact
         // double 128.45 would give 128449 and drift on serialize→parse
@@ -2306,8 +2321,8 @@ namespace G4 {
                     sb.append (block);
                 for (var wi = 0; wi < l.words.length; wi++) {
                     var w = l.words[wi];
-                    var start_ts = format_sec_as_timestamp (w.start_sec);
-                    var end_ts = format_sec_as_timestamp (w.end_sec);
+                    var start_ts = format_sec_as_timestamp_ms (w.start_sec);
+                    var end_ts = format_sec_as_timestamp_ms (w.end_sec);
                     sb.append ("<%s,%s>".printf (start_ts, end_ts));
                     string w_block = "";
                     if (w.style.length > 0 || w.effect.length > 0) {

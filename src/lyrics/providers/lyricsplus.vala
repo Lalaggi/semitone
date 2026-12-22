@@ -1,10 +1,11 @@
 namespace G4 {
 
     // LyricsPlus aggregates Apple Music, QQ, Deezer and Musixmatch lyrics.
-    // The live host advertises its sources as:
-    //   {"sources":["qapple","qq","deezer","musixmatch"]}
-    // so Apple Music is requested as "qapple". The former prjktla mirrors are
-    // gone (Cloudflare 1042/1033), so only the binimum host is tried.
+    // Backend source ids are "apple", "qq", "deezer" and "musixmatch".
+    // Unknown ids (e.g. the former "qapple") fall back to an internal
+    // "lyricsplus" database source that misses, so Apple Music must be
+    // requested as "apple". The former prjktla mirrors are gone
+    // (Cloudflare 1042/1033), so only the binimum host is tried.
     private const string[] LYRICSPLUS_MIRRORS = {
         "https://lyricsplus.binimum.org"
     };
@@ -79,7 +80,7 @@ namespace G4 {
     }
 
     public async LyricsCandidate? provider_fetch_lyricsplus_apple (Music music, int duration_ms, Settings settings, int index, GLib.Cancellable? cancellable = null) {
-        return yield lyricsplus_fetch_provider (music, duration_ms, index, cancellable, "qapple", "Apple Music - LyricsPlus");
+        return yield lyricsplus_fetch_provider (music, duration_ms, index, cancellable, "apple", "Apple Music - LyricsPlus");
     }
 
     public async LyricsCandidate? provider_fetch_lyricsplus_qq (Music music, int duration_ms, Settings settings, int index, GLib.Cancellable? cancellable = null) {
@@ -343,12 +344,12 @@ namespace G4 {
                         int64 end_ms = dur > 0 ? start + dur : -1;
                         if (end_ms >= 0)
                             timing.append ("<%s,%s>%s".printf (
-                                format_ms_as_timestamp (start),
-                                format_ms_as_timestamp (end_ms),
+                                format_ms_as_timestamp_ms (start),
+                                format_ms_as_timestamp_ms (end_ms),
                                 word_text));
                         else
                             timing.append ("<%s>%s".printf (
-                                format_ms_as_timestamp (start), word_text));
+                                format_ms_as_timestamp_ms (start), word_text));
                         first = false;
                         prev_ended_word = raw_text.has_suffix (" ");
                     });
@@ -359,12 +360,12 @@ namespace G4 {
                 int64 end_ms = line_dur > 0 ? line_ms + line_dur : -1;
                 if (end_ms >= 0)
                     timing.append ("<%s,%s>%s".printf (
-                        format_ms_as_timestamp (line_ms),
-                        format_ms_as_timestamp (end_ms),
+                        format_ms_as_timestamp_ms (line_ms),
+                        format_ms_as_timestamp_ms (end_ms),
                         encode_html_entities (text)));
                 else
                     timing.append ("<%s>%s".printf (
-                        format_ms_as_timestamp (line_ms),
+                        format_ms_as_timestamp_ms (line_ms),
                         encode_html_entities (text)));
             }
             sb.append (timing.str);
