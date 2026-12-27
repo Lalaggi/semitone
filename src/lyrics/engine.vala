@@ -116,6 +116,12 @@ namespace G4 {
             var timeout_id = Timeout.add (PROVIDER_TIMEOUT_MS, () => {
                 if (timeout_triggered) return GLib.Source.REMOVE;
                 timeout_triggered = true;
+                // A cancelled (superseded) load must never emit: the
+                // sheet connects a fresh handler per load on this shared
+                // signal, and a stale timeout emission would be applied
+                // to the new song by the new load's handler.
+                if (cancellable != null && ((!)cancellable).is_cancelled ())
+                    return GLib.Source.REMOVE;
 
                 lyrics_log ("=== TIMEOUT (%dms) ===".printf (PROVIDER_TIMEOUT_MS));
                 if (best_candidate != null) {

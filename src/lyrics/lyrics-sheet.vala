@@ -8,6 +8,9 @@ namespace G4 {
         private Gtk.Revealer _resume_revealer;
         private Gtk.Button _resume_button;
         private LyricLine[] _lines = {};
+        // Effective expiry (ms) for wordless bg lines, -1 when none: the
+        // start of the 3rd following non-bg line (see populate_list).
+        private int64[] _line_expiry_ms = {};
         private bool _is_synced = false;
         private int[] _active_indices = {};
         private Gtk.Label _provider_label;
@@ -37,6 +40,11 @@ namespace G4 {
         private bool _loading_in_progress = false;
         private GLib.Cancellable? _load_cancellable;
         private int _load_gen = 0;
+        private ulong _candidate_handler_id = 0;
+        // Best score applied during the current load; guards against a
+        // stale candidate from a superseded load overwriting a better
+        // one already shown for the current song.
+        private double _applied_best_score = -1.0;
         private bool _user_scrolling = false;
         private uint _auto_scroll_timeout = 0;
         private bool _programmatic_scroll = false;
@@ -80,6 +88,19 @@ namespace G4 {
             _provider_label.add_css_class ("dim-label");
             _provider_label.add_css_class ("caption");
             _provider_label.margin_bottom = 4;
+            // A long Unison credit ("submitted by …") must not dictate
+            // the window's minimum width, but it must stay fully visible:
+            // Unison's terms require showing the submitter's displayName
+            // linked next to the lyrics, so ellipsizing (which would eat
+            // the name first, sitting at the end) risks non-compliance.
+            // WORD_CHAR wrapping drops the minimum width to ~a character
+            // and only ever adds lines when narrow. (Marquee scrolling
+            // like the now-playing title isn't viable here either:
+            // StableLabel has no markup/link support, and snapshot-
+            // scrolled links would hit-test at the wrong place.)
+            _provider_label.wrap = true;
+            _provider_label.wrap_mode = Pango.WrapMode.WORD_CHAR;
+            _provider_label.justify = Gtk.Justification.CENTER;
             // Make lrc.red's credit a clickable link back to the site, as its
             // terms require linking back wherever its data is shown.
             _provider_label.activate_link.connect ((label, uri) => {
@@ -374,6 +395,8 @@ namespace G4 {
 
         private void animate_scroll_to (double target) {
             var adj = _scroll.vadjustment;
+            // No scrollable range (layout not settled): don't clamp to top.
+            if (adj.upper - adj.page_size <= adj.lower) return;
             var current = adj.value;
             var clamped = target.clamp (adj.lower, adj.upper - adj.page_size);
             if ((clamped - current).abs () < 1.0) {
@@ -709,8 +732,14 @@ namespace G4 {
             update_current_line (ms, adj_sec);
         }
 
-        private void scroll_to_active_group (bool immediate_anchor = false) {
-            if (_active_indices.length == 0) return;
+        private bool scroll_to_active_group (bool immediate_anchor = false) {
+            if (_active_indices.length == 0) return false;
+            var adj2 = _scroll.vadjustment;
+            // Layout not settled yet (just repopulated, rows unallocated):
+            // upper still equals page_size, so any target would clamp to
+            // the top. Fail so the caller retries on the next tick
+            // instead of latching the trigger and staying at the top.
+            if (adj2.upper - adj2.page_size <= adj2.lower) return false;
             // compute union bounds of all active rows
             double min_y = double.MAX;
             double max_y = double.MIN;
@@ -719,24 +748,19 @@ namespace G4 {
                 var row = _list_box.get_row_at_index (idx);
                 if (row == null) continue;
                 var bounds = Graphene.Rect ();
-                ((!)row).compute_bounds (_scroll, out bounds);
-                var adj = _scroll.vadjustment;
-                double top = bounds.get_y () + adj.get_value ();
+                if (!((!)row).compute_bounds (_scroll, out bounds)) continue;
+                if (bounds.get_height () <= 0) continue;
+                double top = bounds.get_y () + adj2.get_value ();
                 double bottom = top + bounds.get_height ();
                 if (top < min_y) min_y = top;
                 if (bottom > max_y) max_y = bottom;
                 any = true;
             }
-            if (!any) return;
-            var adj2 = _scroll.vadjustment;
+            if (!any) return false;
             var center = (min_y + max_y) / 2.0;
             var target = center - (adj2.page_size * SCROLL_ANCHOR);
-            // if immediate (user tapped resume), use slightly faster anim
-            if (immediate_anchor) {
-                Idle.add (() => { animate_scroll_to (target); return false; });
-            } else {
-                Idle.add (() => { animate_scroll_to (target); return false; });
-            }
+            Idle.add (() => { animate_scroll_to (target); return false; });
+            return true;
         }
 
         private void update_current_line (int64 ms, double sec) {
@@ -744,38 +768,60 @@ namespace G4 {
 
             // Lead by 50ms so fade is midpoint at actual activation
             var lead_ms = ms + 50;
-            string[] active_voices = {};
-            int[] new_active = {};
+
+            // Active selection is per line, detached: no line supersedes
+            // another just because they share a voice or a bracket time.
+            // A bracket time_ms can precede a line's first word by seconds
+            // (e.g. a v1 line sharing its timestamp with a bg whoa line),
+            // and the next same-voice bracket can arrive before the
+            // current line's last word ends — picking the latest started
+            // line per voice dropped the still-singing line entirely.
+            bool[] active_flags = {};
+            active_flags.resize (_lines.length);
+            // Wordless lines have no timings of their own, so they keep
+            // latest-started-per-voice behaviour (one slot per voice).
+            string[] wordless_voices = {};
+            int[] wordless_slots = {};
             for (var i = 0; i < _lines.length; i++) {
-                if (_lines[i].time_ms <= lead_ms) {
+                var line = _lines[i];
+                if (line.words.length > 0) {
+                    var first_word = line.words[0];
+                    var last_word = line.words[line.words.length - 1];
+                    if (line.time_ms <= lead_ms
+                        && first_word.start_sec * 1000.0 <= (double) lead_ms
+                        && sec < last_word.end_sec) {
+                        active_flags[i] = true;
+                    }
+                } else if (line.time_ms <= lead_ms) {
                     bool found = false;
-                    for (var j = 0; j < active_voices.length; j++) {
-                        if (active_voices[j] == _lines[i].voice_role) {
-                            new_active[j] = i;
+                    for (var j = 0; j < wordless_voices.length; j++) {
+                        if (wordless_voices[j] == line.voice_role) {
+                            wordless_slots[j] = i;
                             found = true;
                             break;
                         }
                     }
                     if (!found) {
-                        active_voices += _lines[i].voice_role;
-                        new_active += i;
+                        wordless_voices += line.voice_role;
+                        wordless_slots += i;
                     }
                 }
             }
-
-            int[] filtered_active = {};
-            for (var i = 0; i < new_active.length; i++) {
-                var line = _lines[new_active[i]];
-                if (line.words.length > 0) {
-                    var last_word = line.words[line.words.length - 1];
-                    if (sec < last_word.end_sec) {
-                        filtered_active += new_active[i];
-                    }
-                } else {
-                    filtered_active += new_active[i];
+            foreach (var slot in wordless_slots) {
+                // Wordless bg lines (bracketed LRC, line-synced TTML x-bg)
+                // have no end time: without a cap one stays active until
+                // the next bg line, potentially for the rest of the song,
+                // dragging scroll centring away from the singing line.
+                // Expire it once the 3rd following non-bg line starts.
+                if (slot < _line_expiry_ms.length) {
+                    var expiry = _line_expiry_ms[slot];
+                    if (expiry >= 0 && lead_ms >= expiry) continue;
                 }
+                active_flags[slot] = true;
             }
-            new_active = filtered_active;
+            int[] new_active = {};
+            for (var i = 0; i < _lines.length; i++)
+                if (active_flags[i]) new_active += i;
 
             for (var i = 0; i < _active_indices.length; i++) {
                 bool still_active = false;
@@ -899,8 +945,15 @@ namespace G4 {
                 }
             }
             if (should_scroll) {
-                _previous_first_active = first_active;
-                scroll_to_active_group (false);
+                // Only latch the trigger when the scroll could actually
+                // be computed; on failure (layout not settled) reset so
+                // the next position tick (every 100ms) retries instead
+                // of the view staying stuck at the top for this line.
+                if (scroll_to_active_group (false)) {
+                    _previous_first_active = first_active;
+                } else {
+                    _previous_first_active = -1;
+                }
             } else if (new_active.length == 0) {
                 _previous_first_active = -1;
             }
@@ -935,6 +988,7 @@ namespace G4 {
             if (name == "LRC.red" || name == "LRC.red (cached)") {
                 string suffix = name == "LRC.red (cached)" ? " (cached)" : "";
                 _provider_label.set_markup ("<a href=\"https://lrc.red\">LRC.red</a>" + suffix);
+                _provider_label.tooltip_text = "LRC.red" + suffix;
             } else if (name == "Unison" || name == "Unison (cached)") {
                 // Unison terms: credit Unison and the submitter, both linked —
                 // Unison to the song page, the submitter to their curator
@@ -949,11 +1003,14 @@ namespace G4 {
                     if (submitter_key_id.length > 0)
                         submitter_text = "<a href=\"https://unison.betterlyrics.org/curator/%s\">%s</a>".printf (submitter_key_id, submitter_text);
                     _provider_label.set_markup ("Lyrics from %s · submitted by %s%s".printf (unison_text, submitter_text, suffix));
+                    _provider_label.tooltip_text = "Lyrics from Unison · submitted by %s%s".printf (submitter_name, suffix);
                 } else {
                     _provider_label.set_markup (unison_text + suffix);
+                    _provider_label.tooltip_text = "Unison" + suffix;
                 }
             } else {
                 _provider_label.set_text (name);
+                _provider_label.tooltip_text = name;
             }
         }
 
@@ -973,6 +1030,31 @@ namespace G4 {
             _fade_progress = {};
             _fade_target_sec = {};
             _fade_active = {};
+            // Precompute wordless-bg expiries: a bg line with no word
+            // timings has no end of its own, so cap it at the start of
+            // the 3rd following non-bg line (its concurrent line plus
+            // the next two). Fewer than 3 following lines means it may
+            // simply run to the end of the song. -1 = no expiry.
+            _line_expiry_ms.resize (_lines.length);
+            for (var i = 0; i < _lines.length; i++) {
+                _line_expiry_ms[i] = -1;
+                var line = _lines[i];
+                if (line.voice_role != "bg" || line.words.length > 0) continue;
+                var following = 0;
+                for (var j = i + 1; j < _lines.length; j++) {
+                    var next = _lines[j];
+                    if (next.voice_role == "bg") continue;
+                    int64 next_start = next.words.length > 0
+                        ? (int64) (next.words[0].start_sec * 1000.0)
+                        : next.time_ms;
+                    if (next_start <= line.time_ms) continue;
+                    following++;
+                    if (following == 3) {
+                        _line_expiry_ms[i] = next_start;
+                        break;
+                    }
+                }
+            }
             _offset_box.visible = _is_synced;
             update_offset_ui ();
 
@@ -1300,6 +1382,10 @@ namespace G4 {
         private void cancel_current_load () {
             _load_gen++;
             _loading_in_progress = false;
+            if (_candidate_handler_id != 0) {
+                _engine.disconnect (_candidate_handler_id);
+                _candidate_handler_id = 0;
+            }
             if (_load_cancellable != null) {
                 ((!)_load_cancellable).cancel ();
                 _load_cancellable = null;
@@ -1314,7 +1400,13 @@ namespace G4 {
                 return;
             }
             _loading_in_progress = true;
-            _load_cancellable = new GLib.Cancellable ();
+            // Capture this load's cancellable locally: a superseded load
+            // resuming later must not clear the field holding the new
+            // load's cancellable (that orphaned the new load, leaving it
+            // uncancellable and free to emit stale candidates).
+            var cancellable = new GLib.Cancellable ();
+            _load_cancellable = cancellable;
+            _applied_best_score = -1.0;
             _lines = {};
             _is_synced = false;
             _active_indices = {};
@@ -1347,9 +1439,8 @@ namespace G4 {
             // A local lyric file is the user's source of truth: prefer it
             // over a potentially stale cache or network result.
             if (settings.get_boolean ("lyrics-local-enabled")) {
-                var local = yield provider_fetch_local (m, 0, settings, 0, _load_cancellable);
+                var local = yield provider_fetch_local (m, 0, settings, 0, cancellable);
                 if (gen != _load_gen) {
-                    _load_cancellable = null;
                     return;
                 }
                 if (local != null) {
@@ -1403,22 +1494,27 @@ namespace G4 {
                 }
             }
 
-            ulong handler_id = 0;
-            handler_id = _engine.candidate_available.connect ((c) => {
+            var handler_id = _engine.candidate_available.connect ((c) => {
                 apply_candidate (gen, c);
             });
+            _candidate_handler_id = handler_id;
 
-            var best = yield _engine.load_lyrics (m, settings, _load_cancellable);
+            var best = yield _engine.load_lyrics (m, settings, cancellable);
 
-            _engine.disconnect (handler_id);
+            // Only disconnect if this load's handler is still the
+            // registered one (it may already have been disconnected by
+            // cancel_current_load, or superseded by a newer load's).
+            if (_candidate_handler_id == handler_id) {
+                _engine.disconnect (handler_id);
+                _candidate_handler_id = 0;
+            }
 
             if (gen != _load_gen) {
-                _load_cancellable = null;
                 return;
             }
 
             _loading_in_progress = false;
-            _load_cancellable = null;
+            if (_load_cancellable == cancellable) _load_cancellable = null;
 
             if (best == null) {
                 // _is_instrumental cannot be true here: the cache branch that
@@ -1437,10 +1533,24 @@ namespace G4 {
             if (gen != _load_gen) {
                 return;
             }
+            // Within one load the engine only emits strictly improving
+            // candidates, so a candidate that doesn't beat what this
+            // load already applied can only be a stale emission from a
+            // superseded load (shared candidate_available signal) —
+            // never let it overwrite the better, current result.
+            if (c.score <= _applied_best_score) {
+                return;
+            }
+            _applied_best_score = c.score;
             // Skip a re-application of the identical candidate (e.g. the
             // timeout emission followed by the engine returning the same
             // winner) so the sheet doesn't visibly repopulate mid-song.
-            if (_provider_label.label.length > 0 && c.provider == _provider_label.label) {
+            // Compare by raw content only: the provider label may be
+            // markup (LRC.red/Unison links), so comparing the candidate's
+            // plain name against it never matched for those providers and
+            // every duplicate rebuilt the list (and re-armed the
+            // auto-scroll-to-top race) seconds into playback.
+            if (_current_raw.length > 0) {
                 var next_raw = c.is_synced ? serialize_to_lrc_plus (c.lines)
                                            : lyrics_convert_to_plaintext (c.raw);
                 if (next_raw == _current_raw) return;
