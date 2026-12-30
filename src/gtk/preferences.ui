@@ -291,19 +291,6 @@
             </child>
             <child>
               <object class="AdwActionRow">
-                <property name="icon-name">view-refresh-symbolic</property>
-                <property name="title" translatable="yes">Allow plain text fallback</property>
-                <property name="subtitle" translatable="yes">If no synced lyrics found, show plain text instead of nothing</property>
-                <property name="activatable_widget">lyrics_plain_fallback_btn</property>
-                <child>
-                  <object class="GtkSwitch" id="lyrics_plain_fallback_btn">
-                    <property name="valign">center</property>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <child>
-              <object class="AdwActionRow">
                 <property name="icon-name">media-seek-forward-symbolic</property>
                 <property name="title" translatable="yes">Auto-scroll resume delay</property>
                 <property name="subtitle" translatable="yes">Milliseconds before auto-scroll resumes after manual scroll (0 to disable)</property>

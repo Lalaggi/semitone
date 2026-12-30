@@ -54,8 +54,6 @@ namespace G4 {
         [GtkChild]
         unowned Gtk.Switch lyrics_auto_select_btn;
         [GtkChild]
-        unowned Gtk.Switch lyrics_plain_fallback_btn;
-        [GtkChild]
         unowned Gtk.SpinButton lyrics_autoscroll_timeout_btn;
         [GtkChild]
         unowned Adw.ComboRow lyrics_voice_display_row;
@@ -149,7 +147,6 @@ namespace G4 {
 
             _settings.bind ("lyrics-prefer-synced", lyrics_prefer_synced_btn, "active", SettingsBindFlags.DEFAULT);
             _settings.bind ("lyrics-auto-select", lyrics_auto_select_btn, "active", SettingsBindFlags.DEFAULT);
-            _settings.bind ("lyrics-plain-fallback", lyrics_plain_fallback_btn, "active", SettingsBindFlags.DEFAULT);
             _settings.bind ("discord-enabled", discord_btn, "active", SettingsBindFlags.DEFAULT);
             _settings.bind ("lastfm-enabled", lastfm_row, "enable-expansion", SettingsBindFlags.DEFAULT);
             _settings.bind ("listenbrainz-enabled", listenbrainz_row, "enable-expansion", SettingsBindFlags.DEFAULT);

@@ -43,7 +43,9 @@ namespace G4 {
         return null;
     }
 
-    private double lrc_red_get_double (Json.Object obj, string name, double fallback) {
+    // Shared safe numeric-member getter for search-result scoring
+    // (LRC.red, LRCLib): JSON APIs disagree on int vs double members.
+    internal double json_get_double_member (Json.Object obj, string name, double fallback) {
         if (!obj.has_member (name)) return fallback;
         var node = obj.get_member (name);
         if (node == null || ((!)node).get_node_type () != Json.NodeType.VALUE) return fallback;
@@ -97,7 +99,7 @@ namespace G4 {
                 if (unison_normalize_text (artist) == unison_normalize_text (music.artist))
                     score += 1.0;
                 if (duration_ms > 0) {
-                    var dur_ms = lrc_red_get_double (e, "duration", -1.0) * 1000.0;
+                    var dur_ms = json_get_double_member (e, "duration", -1.0) * 1000.0;
                     if (dur_ms > 0) {
                         var diff = (dur_ms - duration_ms).abs ();
                         if (diff <= 3000)

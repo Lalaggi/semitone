@@ -234,10 +234,6 @@
       <default>true</default>
       <summary>Automatically select best lyrics from any provider</summary>
     </key>
-    <key name="lyrics-plain-fallback" type="b">
-      <default>true</default>
-      <summary>Fall back to plain text if no synced lyrics found</summary>
-    </key>
     <key name="lyrics-autoscroll-timeout" type="i">
       <range min="0" max="30000"/>
       <default>8000</default>

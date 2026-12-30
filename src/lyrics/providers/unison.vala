@@ -53,6 +53,57 @@ namespace G4 {
         return na == nb || na.contains (nb) || nb.contains (na);
     }
 
+    // Generic search-hit scorer shared by providers that return a ranked
+    // candidate list (LRCLib, NetEase): taking element 0 blind trusts the
+    // API's ordering, which routinely puts a popular wrong track first.
+    // Returns -1 when the title does not match at all (hard reject, same
+    // gate as unison_record_matches); otherwise a Paxsenix-style tiered
+    // score from normalized-title equality, artist overlap, duration
+    // proximity and remix/mixed mismatches. Callers require score > 0.
+    internal double lyrics_metadata_match_score (string result_title, string title,
+                                                  string result_artist, string artist,
+                                                  int result_duration_ms, int duration_ms) {
+        if (!unison_text_matches (result_title, title))
+            return -1.0;
+
+        double score = unison_normalize_text (result_title) == unison_normalize_text (title) ? 90.0 : 45.0;
+
+        var result_artist_lower = result_artist.down ();
+        var target_artist_lower = artist.down ().strip ();
+        if (result_artist_lower.length > 0 && target_artist_lower.length > 0) {
+            if (result_artist_lower.contains (target_artist_lower)
+                || unison_text_matches (result_artist, artist)) {
+                score += 60.0;
+            } else {
+                bool overlap = false;
+                foreach (var word in target_artist_lower.split (" ")) {
+                    if (word.length > 2 && result_artist_lower.contains (word)) {
+                        overlap = true;
+                        break;
+                    }
+                }
+                score += overlap ? 30.0 : -20.0;
+            }
+        }
+
+        if (result_duration_ms > 0 && duration_ms > 0) {
+            var diff = (result_duration_ms - duration_ms).abs ();
+            if (diff <= 2000)       score += 30.0;
+            else if (diff <= 5000)  score += 15.0;
+            else if (diff <= 10000) score += 5.0;
+            else                    score -= 30.0;
+        }
+
+        var result_lower = result_title.down ();
+        var target_lower = title.down ();
+        if (result_lower.contains ("remix") && !target_lower.contains ("remix"))
+            score -= 40.0;
+        if (result_lower.contains ("mixed") && !target_lower.contains ("mixed"))
+            score -= 60.0;
+
+        return score;
+    }
+
     // A record is only usable if its song AND artist match the query. This
     // rejects popular-but-wrong top hits (e.g. another song with more votes).
     internal bool unison_record_matches (Json.Object data, string song, string artist) {

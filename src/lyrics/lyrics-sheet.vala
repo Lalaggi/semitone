@@ -31,6 +31,10 @@ namespace G4 {
         private string _current_submitter_name = "";
         private string _current_submitter_key_id = "";
         private string _current_source_id = "";
+        // Plain (unmarked) provider name for cache writes. The label widget
+        // holds Pango markup for LRC.red/Unison links, so reading its text
+        // back would poison the cache with raw <a href> markup.
+        private string _current_provider = "";
         // Path of the local .lrc/.lrcplus/.ttml file this lyric came from,
         // when known. Used to write edits back to the same source.
         private string _current_local_path = "";
@@ -193,6 +197,7 @@ namespace G4 {
             refresh_btn.clicked.connect (() => {
                 cancel_current_load ();
                 lyrics_clear_cache (_current_uri);
+                lyrics_clear_miss_cache (_current_uri);
                 load_lyrics.begin ();
             });
             bar.append (refresh_btn);
@@ -209,7 +214,7 @@ namespace G4 {
             minus_btn.clicked.connect (() => {
                 _offset_ms -= 50;
                 update_offset_ui ();
-                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms, _current_source_raw, _current_submitter_name, _current_submitter_key_id, _current_source_id);
+                lyrics_save_cache (_current_uri, _current_raw, _current_provider, _offset_ms, _current_source_raw, _current_submitter_name, _current_submitter_key_id, _current_source_id);
             });
 
             _offset_label = new Gtk.Label ("0ms");
@@ -233,7 +238,7 @@ namespace G4 {
                 if (v == _offset_ms) return;
                 _offset_ms = v;
                 update_offset_label ();
-                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms, _current_source_raw, _current_submitter_name, _current_submitter_key_id, _current_source_id);
+                lyrics_save_cache (_current_uri, _current_raw, _current_provider, _offset_ms, _current_source_raw, _current_submitter_name, _current_submitter_key_id, _current_source_id);
             });
 
             var plus_btn = new Gtk.Button.from_icon_name ("list-add-symbolic");
@@ -243,7 +248,7 @@ namespace G4 {
             plus_btn.clicked.connect (() => {
                 _offset_ms += 50;
                 update_offset_ui ();
-                lyrics_save_cache (_current_uri, _current_raw, _provider_label.label, _offset_ms, _current_source_raw, _current_submitter_name, _current_submitter_key_id, _current_source_id);
+                lyrics_save_cache (_current_uri, _current_raw, _current_provider, _offset_ms, _current_source_raw, _current_submitter_name, _current_submitter_key_id, _current_source_id);
             });
 
             _offset_box.append (minus_btn);
@@ -985,6 +990,32 @@ namespace G4 {
         // ── UI state ─────────────────────────────────────────────────
 
         private void set_provider (string name, string submitter_name = "", string submitter_key_id = "", string source_id = "") {
+            // Repair cache entries poisoned by earlier versions that saved
+            // the label's markup verbatim as the provider name: map the
+            // link targets back to the plain provider names.
+            if (name.contains ("<a href")) {
+                bool cached_suffix = name.has_suffix (" (cached)");
+                string base_name = "";
+                if (name.contains ("unison.betterlyrics.org"))
+                    base_name = "Unison";
+                else if (name.contains ("lrc.red"))
+                    base_name = "LRC.red";
+                else {
+                    try {
+                        var tag_re = new Regex ("<[^>]*>");
+                        base_name = tag_re.replace (name, -1, 0, "").strip ();
+                    } catch (RegexError e) {
+                        base_name = "";
+                    }
+                    if (base_name.has_suffix (" (cached)"))
+                        base_name = base_name.substring (0, base_name.length - " (cached)".length);
+                }
+                if (base_name.length > 0)
+                    name = cached_suffix ? base_name + " (cached)" : base_name;
+            }
+            _current_provider = name.has_suffix (" (cached)")
+                ? name.substring (0, name.length - " (cached)".length)
+                : name;
             if (name == "LRC.red" || name == "LRC.red (cached)") {
                 string suffix = name == "LRC.red (cached)" ? " (cached)" : "";
                 _provider_label.set_markup ("<a href=\"https://lrc.red\">LRC.red</a>" + suffix);
@@ -1263,6 +1294,13 @@ namespace G4 {
                 local_saved = true;
             }
 
+            // An explicit user edit wins over any in-flight provider crawl:
+            // cancel the load (bumping the generation and disconnecting the
+            // candidate handler) so a late engine emission can never
+            // overwrite what the user just saved.
+            cancel_current_load ();
+            lyrics_clear_miss_cache (_current_uri);
+
             set_provider ("Local");
             if (_lines.length > 0)
                 populate_list ();
@@ -1392,6 +1430,34 @@ namespace G4 {
             }
         }
 
+        // Identity of a negative-cache entry: normalized title/artist,
+        // played duration, and the enabled-provider set + order. Any of
+        // these changing (retagging, toggling a provider) invalidates the
+        // miss automatically; the URI alone would not.
+        private string lyrics_miss_key (Music music, Settings settings) {
+            var sb = new StringBuilder ();
+            sb.append (unison_normalize_text (music.title));
+            sb.append_c ('|');
+            sb.append (unison_normalize_text (music.artist));
+            sb.append_c ('|');
+            sb.append (unison_normalize_text (music.album));
+            sb.append_c ('|');
+            var duration = _app.player.duration;
+            var duration_ms = duration != Gst.CLOCK_TIME_NONE
+                ? (int) (GstPlayer.to_second (duration) * 1000) : 0;
+            sb.append (duration_ms.to_string ());
+            sb.append_c ('|');
+            sb.append (settings.get_string ("lyrics-provider-order"));
+            sb.append_c ('|');
+            foreach (var p in LYRICS_PROVIDERS) {
+                sb.append (p.id);
+                sb.append_c ('=');
+                sb.append (settings.get_boolean ("lyrics-%s-enabled".printf (p.id)) ? "1" : "0");
+                sb.append_c (',');
+            }
+            return sb.str;
+        }
+
         // ── Main load ────────────────────────────────────────────────
 
         private async void load_lyrics () {
@@ -1420,6 +1486,7 @@ namespace G4 {
             _current_submitter_name = "";
             _current_submitter_key_id = "";
             _current_source_id = "";
+            _current_provider = "";
             _current_local_path = "";
             _offset_ms = 0;
             update_offset_ui ();
@@ -1435,6 +1502,7 @@ namespace G4 {
             var m = (!)music;
             _current_uri = m.uri;
             var settings = _app.settings;
+            var miss_key = lyrics_miss_key (m, settings);
 
             // A local lyric file is the user's source of truth: prefer it
             // over a potentially stale cache or network result.
@@ -1494,6 +1562,16 @@ namespace G4 {
                 }
             }
 
+            // A recent completed lookup for this exact song/provider set
+            // already found nothing: skip the whole provider crawl.
+            if (lyrics_miss_cache_valid (_current_uri, miss_key)) {
+                _loading_in_progress = false;
+                _load_cancellable = null;
+                set_provider ("");
+                show_not_found ();
+                return;
+            }
+
             var handler_id = _engine.candidate_available.connect ((c) => {
                 apply_candidate (gen, c);
             });
@@ -1521,6 +1599,16 @@ namespace G4 {
                 // sets it returns unconditionally, and any instrumental
                 // candidate emitted during the network load is also returned
                 // by the engine as its best candidate.
+                // Remember the miss for 7 days so replaying this track
+                // does not re-run every provider — but only when the
+                // load actually searched (some provider enabled) and no
+                // provider failed with a transport error, so a network
+                // outage is retried next play instead of being cached
+                // as "no lyrics". Only reached on a completed (not
+                // cancelled/superseded) load: the generation check
+                // above returns first for those.
+                if (_engine.last_load_tried_any && !_engine.last_load_had_failure)
+                    lyrics_save_miss_cache (_current_uri, miss_key);
                 set_provider ("");
                 show_not_found ();
                 return;
@@ -1542,6 +1630,7 @@ namespace G4 {
                 return;
             }
             _applied_best_score = c.score;
+            lyrics_clear_miss_cache (_current_uri);
             // Skip a re-application of the identical candidate (e.g. the
             // timeout emission followed by the engine returning the same
             // winner) so the sheet doesn't visibly repopulate mid-song.

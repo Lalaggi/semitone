@@ -83,8 +83,12 @@ namespace G4 {
 
             var fetched_at = obj.get_int_member ("fetched_at");
             var now = (int64) GLib.get_real_time () / 1000000;
-            if (fetched_at > 0 && (now - fetched_at) > 7 * 24 * 3600)
+            if (fetched_at > 0 && (now - fetched_at) > 7 * 24 * 3600) {
+                // Opportunistic eviction: expired entries are ignored on
+                // read but previously never deleted, accumulating forever.
+                FileUtils.unlink (path);
                 return false;
+            }
 
             provider = obj.get_string_member ("provider");
             offset = obj.get_int_member ("offset_ms");
@@ -111,5 +115,73 @@ namespace G4 {
         if (uri.length == 0) return;
         var path = lyrics_cache_path (uri);
         FileUtils.unlink (path);
+    }
+
+    // ── Negative cache ────────────────────────────────────────────────
+    //
+    // A completed lookup that found nothing is remembered for the same
+    // 7 days as a positive hit, keyed on the search identity (normalized
+    // title/artist, duration, enabled providers + order) rather than the
+    // URI alone: retagging the file changes the key and re-enables the
+    // search automatically. Without this, every play of an unmatched
+    // track re-runs the whole sequential provider chain.
+
+    private string lyrics_miss_cache_path (string uri) {
+        var cache_dir = GLib.Path.build_filename (
+            GLib.Environment.get_user_cache_dir (), "semitone", "lyrics");
+        DirUtils.create_with_parents (cache_dir, 0755);
+        var hash = GLib.Checksum.compute_for_string (GLib.ChecksumType.MD5, uri, -1);
+        return GLib.Path.build_filename (cache_dir, hash + ".miss.json");
+    }
+
+    public void lyrics_save_miss_cache (string uri, string key) {
+        if (uri.length == 0 || key.length == 0) return;
+        var path = lyrics_miss_cache_path (uri);
+        var now = (int64) GLib.get_real_time () / 1000000;
+
+        var builder = new Json.Builder ();
+        builder.begin_object ();
+        builder.set_member_name ("fetched_at");
+        builder.add_int_value (now);
+        builder.set_member_name ("key");
+        builder.add_string_value (key);
+        builder.end_object ();
+
+        var gen = new Json.Generator ();
+        gen.root = builder.get_root () ?? new Json.Node (Json.NodeType.OBJECT);
+        try {
+            gen.to_file (path);
+        } catch (Error e) {
+            if (lyrics_debug_enabled)
+                lyrics_log ("Miss-cache save failed: %s".printf (e.message));
+        }
+    }
+
+    public bool lyrics_miss_cache_valid (string uri, string key) {
+        if (uri.length == 0 || key.length == 0) return false;
+        var path = lyrics_miss_cache_path (uri);
+        try {
+            var parser = new Json.Parser ();
+            parser.load_from_file (path);
+            var root_obj = parser.get_root ()?.get_object ();
+            if (root_obj == null) return false;
+            var obj = (!)root_obj;
+
+            var fetched_at = obj.get_int_member ("fetched_at");
+            var now = (int64) GLib.get_real_time () / 1000000;
+            if (fetched_at <= 0 || (now - fetched_at) > 7 * 24 * 3600) {
+                FileUtils.unlink (path);
+                return false;
+            }
+            string? stored_key = obj.get_string_member ("key");
+            return stored_key != null && ((!)stored_key) == key;
+        } catch (Error e) {
+            return false;
+        }
+    }
+
+    public void lyrics_clear_miss_cache (string uri) {
+        if (uri.length == 0) return;
+        FileUtils.unlink (lyrics_miss_cache_path (uri));
     }
 }

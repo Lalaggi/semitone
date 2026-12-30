@@ -148,6 +148,8 @@ namespace G4 {
             string? etag = null;
             if (!file.load_contents (null, out bytes, out etag))
                 return false;
+            if (bytes.length > LYRICS_MAX_DOCUMENT_BYTES)
+                return false;
             // load_contents does not guarantee a trailing NUL; copy using
             // the byte count before normalizing BOM/CRLF/encoding.
             text = ((string) bytes).substring (0, bytes.length);

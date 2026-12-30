@@ -91,3 +91,49 @@ executable(c_name, sources,
   dependencies: dependencies,
   install: true,
 )
+
+# Unit tests for the lyrics core: the provider/parser subset of the
+# sources above (everything except the GTK sheet, UI, application, and
+# GStreamer player) plus test-only Application/GstPlayer stubs — see
+# tests/stubs.vala. Defined here so all sources stay under src/, which
+# meson's Vala handling requires.
+lyrics_core_sources = [
+  'lyrics/models.vala',
+  'lyrics/parser.vala',
+  'lyrics/lyricsfile.vala',
+  'lyrics/http.vala',
+  'lyrics/cache.vala',
+  'lyrics/local.vala',
+  'lyrics/provider-info.vala',
+  'lyrics/engine.vala',
+  'lyrics/providers/paxsenix.vala',
+  'lyrics/providers/betterlyrics.vala',
+  'lyrics/providers/unison.vala',
+  'lyrics/providers/lrc-red.vala',
+  'lyrics/providers/simpmusic.vala',
+  'lyrics/providers/lyricsplus.vala',
+  'lyrics/providers/lrclib.vala',
+  'lyrics/providers/netease.vala',
+  'lyrics/providers/kugou.vala',
+  'lyrics/providers/megalobiz.vala',
+  'lyrics/providers/genius.vala',
+  'lyrics/providers/musixmatch.vala',
+  'lyrics/providers/reccobeats.vala',
+  'utils/music.vala',
+  'utils/data-io.vala',
+  'gst/tag-parser.vala',
+  'gst/ape-demux.c',
+  'config.vapi',
+  'tests/lyrics-tests.vala',
+  'tests/stubs.vala',
+]
+
+lyrics_tests_exe = executable('lyrics-tests', lyrics_core_sources,
+  vala_args: [
+    meson.current_source_dir () + '/gst/gst-ext.vapi',
+  ],
+  dependencies: dependencies,
+  install: false,
+)
+
+test('lyrics-unit', lyrics_tests_exe)

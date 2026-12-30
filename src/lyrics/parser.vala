@@ -7,6 +7,38 @@ namespace G4 {
     // pasted clipboard can contain either. Normalize once at the boundary so
     // every detector/parser sees the canonical LF/UTF-8 form.
 
+    // ── Parser budgets ────────────────────────────────────────────────
+    //
+    // Documents from providers, mirrors, local files, or paste are
+    // rejected before parsing once they exceed these bounds (mirrors
+    // Metrolist's MlxParser/XmlParser limits, loosened for Semitone's
+    // formats). Real lyrics are at most a few hundred KB / a few
+    // thousand words; these caps only stop pathological input.
+    internal const int LYRICS_MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
+    internal const int LYRICS_MAX_LINES = 5000;
+    internal const int LYRICS_MAX_LINE_CHARS = 64 * 1024;
+    internal const int LYRICS_MAX_WORDS = 100000;
+    internal const int LYRICS_MAX_TTML_TAGS = 200000;
+
+    // Single TTML document entry point. Rejects oversize documents,
+    // DTD ENTITY declarations (entity-expansion attacks; DOCTYPE alone
+    // stays allowed — libxml2 handles it and DOCTYPE-bearing TTML
+    // exists in the wild), and tag-count explosions. Caller owns the
+    // returned document and must delete it; null means rejected.
+    private Xml.Doc* parse_ttml_document (string text) {
+        if (text.length > LYRICS_MAX_DOCUMENT_BYTES) return null;
+        if (text.down ().contains ("<!entity")) return null;
+        int tags = 0;
+        int pos = 0;
+        while (true) {
+            pos = text.index_of_char ('<', pos);
+            if (pos < 0) break;
+            if (++tags > LYRICS_MAX_TTML_TAGS) return null;
+            pos++;
+        }
+        return Xml.Parser.parse_memory (text, text.length);
+    }
+
     public string lyrics_normalize_text (string raw) {
         var text = raw;
         if (text.has_prefix ("\xEF\xBB\xBF"))
@@ -30,7 +62,7 @@ namespace G4 {
             return lyricsfile_detect_format (text);
         var lower = text.down ();
         if (lower.contains ("<tt") || lower.contains ("<body")) {
-            var doc = Xml.Parser.parse_memory (text, text.length);
+            var doc = parse_ttml_document (text);
             if (doc != null) {
                 unowned Xml.Node* root = doc->get_root_element ();
                 if (root != null) {
@@ -199,6 +231,14 @@ namespace G4 {
                                             out LyricLine[] lines,
                                             out bool is_synced,
                                             out bool converted) {
+        if (raw.length > LYRICS_MAX_DOCUMENT_BYTES) {
+            source_format = LyricsFormat.PLAIN;
+            save_format = LyricsFormat.PLAIN;
+            lines = {};
+            is_synced = false;
+            converted = false;
+            return lyrics_normalize_text (raw);
+        }
         LyricsFormat format;
         var content = lyrics_normalize_content (raw, out format);
         source_format = format;
@@ -397,6 +437,11 @@ namespace G4 {
     private LyricsCandidate? lyrics_build_candidate_inner (string raw, string provider, int index,
                                                            string submitter_name, string submitter_key_id,
                                                            string source_id) {
+        if (raw.length > LYRICS_MAX_DOCUMENT_BYTES) {
+            if (lyrics_debug_enabled)
+                lyrics_log ("%s: document exceeds %d bytes, rejecting".printf (provider, LYRICS_MAX_DOCUMENT_BYTES));
+            return null;
+        }
         LyricsFormat format;
         var content = lyrics_normalize_content (raw, out format);
         // A lyricsfile can declare `instrumental: true`, in which case it
@@ -408,6 +453,17 @@ namespace G4 {
             return lyrics_make_instrumental_candidate (provider, index);
         var parsed = parse (content, format);
         if (parsed.length == 0) return null;
+        if (parsed.length > LYRICS_MAX_LINES) {
+            if (lyrics_debug_enabled)
+                lyrics_log ("%s: %d lines exceeds budget, rejecting".printf (provider, parsed.length));
+            return null;
+        }
+        int total_words = 0;
+        foreach (var parsed_line in parsed) {
+            if (parsed_line.text.length > LYRICS_MAX_LINE_CHARS) return null;
+            total_words += parsed_line.words.length;
+            if (total_words > LYRICS_MAX_WORDS) return null;
+        }
         if (lyrics_lines_are_instrumental_only (parsed))
             return lyrics_make_instrumental_candidate (provider, index);
         bool synced = lyrics_format_is_synced (format);
@@ -433,7 +489,7 @@ namespace G4 {
         var sb = new StringBuilder ();
         if (!ttml.contains ("<tt") && !ttml.contains ("<body"))
             return ttml;
-        var doc = Xml.Parser.parse_memory (ttml, ttml.length);
+        var doc = parse_ttml_document (ttml);
         if (doc == null) return ttml;
         unowned Xml.Node* root = doc->get_root_element ();
         if (root == null) { delete doc; return ttml; }
@@ -1375,8 +1431,12 @@ namespace G4 {
             var rest = line.substring (close + 1);
             var first_tag = rest.index_of_char ('<');
 
-            // Extract voice role from prefix like "v1:" before the first inline tag
+            // Extract voice role from prefix like "v1:" before the first
+            // inline tag. Anything else before the first tag is lyric
+            // text, not markup: it is the first word, sung from the line
+            // timestamp (dropping it here previously lost the word).
             var voice_role = "";
+            int prefix_len = first_tag > 0 ? first_tag : 0;
             if (first_tag > 0) {
                 var prefix = rest.substring (0, first_tag).strip ();
                 if (prefix.has_suffix (":")) {
@@ -1384,18 +1444,28 @@ namespace G4 {
                     // "v1" is the default voice (see parse_lrc_plus_header_attrs)
                     if (voice_role == "v1") voice_role = "";
                     rest = rest.substring (first_tag);
-                } else {
-                    rest = rest.substring (first_tag);
+                    prefix_len = 0;
                 }
             }
 
             LyricWord[] words = {};
-            var pos = 0;
             // Syllable rule (matches TTML/ELRC source encoding): a space
             // between units separates words (<…>An<…>y = one word "Any"),
             // so the boundary before each unit comes from the previous
             // segment's trailing space, or leading space after '>'.
             bool next_starts_word = true;
+            if (prefix_len > 0) {
+                var prefix_text = decode_html_entities (rest.substring (0, prefix_len).strip ());
+                if (prefix_text.length > 0) {
+                    LyricWord prefix_word = { prefix_text, line_ms / 1000.0, 0.0, "", "", true };
+                    words += prefix_word;
+                    // No trailing space = the first marker continues this
+                    // word syllabically ("Hel<…>lo"); a space separates.
+                    next_starts_word = rest[prefix_len - 1].isspace ();
+                }
+            }
+            double bare_end_sec = -1.0;
+            var pos = 0;
 
             while (pos < rest.length) {
                 if (rest[pos] == '<') {
@@ -1418,9 +1488,14 @@ namespace G4 {
                         next_starts_word = trailing_space;
                         LyricWord w = { word_text, word_start_ms / 1000.0, 0.0, "", "", this_word_start };
                         words += w;
+                        bare_end_sec = -1.0;
                     } else if (word_text.length == 0 && word_start_ms >= 0) {
                         // Bare end-time tag (e.g. trailing <00:03.394>):
-                        // no word, leaves the pending boundary untouched.
+                        // no word, leaves the pending boundary untouched,
+                        // but records the preceding word's end if the
+                        // line finishes here.
+                        if (words.length > 0)
+                            bare_end_sec = word_start_ms / 1000.0;
                     }
                 } else {
                     pos++;
@@ -1434,7 +1509,7 @@ namespace G4 {
             for (var i = 0; i < words.length - 1; i++)
                 words[i].end_sec = words[i + 1].start_sec;
             if (words.length > 0)
-                words[words.length - 1].end_sec = line_end_sec;
+                words[words.length - 1].end_sec = bare_end_sec > 0 ? bare_end_sec : line_end_sec;
 
             // Display text joins syllable continuations without spaces so
             // "An<…>y<…>m<…>ore" renders "Anymore", not "An y m ore".
@@ -1634,7 +1709,7 @@ namespace G4 {
         LyricLine[] result = {};
         if (!ttml.contains ("<tt") && !ttml.contains ("<body"))
             return result;
-        var doc = Xml.Parser.parse_memory (ttml, ttml.length);
+        var doc = parse_ttml_document (ttml);
         if (doc == null) return result;
         unowned Xml.Node* root = doc->get_root_element ();
         if (root == null) { delete doc; return result; }

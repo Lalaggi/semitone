@@ -31,8 +31,12 @@ namespace G4 {
             && format != LyricsFormat.TTML_UNSYNCED
             && format != LyricsFormat.LYRICSFILE_UNSYNCED;
         double synced_pref = 0.0;
-        var app = (Application) GLib.Application.get_default ();
-        if (app.settings.get_boolean ("lyrics-prefer-synced"))
+        // Null-safe so unit tests (no default application) can exercise
+        // candidate scoring/building; absent an app, prefer-synced
+        // defaults to true, matching the schema default.
+        var app = GLib.Application.get_default () as Application;
+        bool prefer_synced = app == null || ((!)app).settings.get_boolean ("lyrics-prefer-synced");
+        if (prefer_synced)
             synced_pref = synced ? 6.0 : -6.0;
 
         double order_score = GLib.Math.fmax (0.0, (10.0 - provider_index) * 1.5);
@@ -68,6 +72,14 @@ namespace G4 {
         private const int PROVIDER_TIMEOUT_MS = 5000;
         public signal void candidate_available (LyricsCandidate candidate);
 
+        // Outcome of the most recent load_lyrics call, for the sheet's
+        // negative-cache decision: a miss may only be cached when at
+        // least one provider was actually tried and none failed with a
+        // transport error (network down, mirror 5xx/timeout). Clean
+        // no-match responses (including 404s) do not count as failures.
+        public bool last_load_had_failure { get; private set; }
+        public bool last_load_tried_any { get; private set; }
+
         public async LyricsCandidate? load_lyrics (Music music, Settings settings, GLib.Cancellable? cancellable = null) {
             // All selection state lives in per-call locals (heap-allocated by
             // Vala across yields) so overlapping load_lyrics calls — e.g. the
@@ -77,6 +89,9 @@ namespace G4 {
             bool timeout_triggered = false;
             LyricsCandidate? best_candidate = null;
             double best_candidate_score = 0.0;
+            last_load_had_failure = false;
+            last_load_tried_any = false;
+            var http_errors_at_start = lyrics_http_error_count;
 
             var order_str = settings.get_string ("lyrics-provider-order");
             if (order_str == "")
@@ -109,8 +124,8 @@ namespace G4 {
                 if (!found) provider_order += p.id;
             }
 
-            var app = (Application) GLib.Application.get_default ();
-            var duration = app.player.duration;
+            var app = GLib.Application.get_default () as Application;
+            var duration = app != null ? ((!)app).player.duration : Gst.CLOCK_TIME_NONE;
             var duration_ms = duration != Gst.CLOCK_TIME_NONE ? (int) (GstPlayer.to_second (duration) * 1000) : 0;
 
             var timeout_id = Timeout.add (PROVIDER_TIMEOUT_MS, () => {
@@ -150,6 +165,7 @@ namespace G4 {
                     continue;
                 }
 
+                last_load_tried_any = true;
                 try {
                     var candidate = yield lyrics_fetch_provider (pid, music, duration_ms, settings, pi, cancellable);
                     if (cancellable != null && ((!)cancellable).is_cancelled ()) break;
@@ -158,6 +174,8 @@ namespace G4 {
                         if (!auto_select) {
                             if (!timeout_triggered)
                                 Source.remove (timeout_id);
+                            if (lyrics_http_error_count != http_errors_at_start)
+                                last_load_had_failure = true;
                             return c;
                         }
                         lyrics_log ("%s: Score=%.1f | Synced=%s | Source=%s".printf (
@@ -177,12 +195,16 @@ namespace G4 {
                         lyrics_log ("%s: no match".printf (display));
                     }
                 } catch (Error e) {
+                    last_load_had_failure = true;
                     lyrics_log ("%s: error: %s".printf (display, e.message));
                 }
             }
 
             if (!timeout_triggered)
                 Source.remove (timeout_id);
+
+            if (lyrics_http_error_count != http_errors_at_start)
+                last_load_had_failure = true;
 
             return best_candidate;
         }
